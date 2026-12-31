@@ -378,7 +378,7 @@ WORLD_THEMES: dict[str, list[str]] = {}
 
 def _build_doc_registry() -> None:
     idx = 0
-    for world, palettes in _BASE_WORLDS.items():
+    for wi, (world, palettes) in enumerate(_BASE_WORLDS.items()):
         WORLD_THEMES[world] = []
         for pi, pal in enumerate(palettes):
             for vi, var in enumerate(_STRUCTURAL_VARIANTS):
@@ -390,10 +390,10 @@ def _build_doc_registry() -> None:
                 theme["world"] = world
                 tex_pool = _TEXTURES_DARK if is_dark else _TEXTURES_LIGHT
                 theme["texture"] = tex_pool[(pi + vi) % len(tex_pool)]
-                theme["placement"] = _PLACEMENTS[(idx + vi) % len(_PLACEMENTS)]
-                theme["hud_style"] = _HUD_STYLES[(idx + pi) % len(_HUD_STYLES)]
-                theme["transition"] = _TRANSITIONS[(idx + pi + vi) % len(_TRANSITIONS)]
-                theme["caption_style"] = _CAPTIONS[(idx + vi) % len(_CAPTIONS)]
+                theme["placement"] = _PLACEMENTS[(pi + vi) % len(_PLACEMENTS)]
+                theme["hud_style"] = _HUD_STYLES[idx % len(_HUD_STYLES)]
+                theme["transition"] = _TRANSITIONS[(idx + wi) % len(_TRANSITIONS)]
+                theme["caption_style"] = _CAPTIONS[(wi + pi) % len(_CAPTIONS)]
                 DOC_THEMES[tid] = theme
                 WORLD_THEMES[world].append(tid)
                 idx += 1
