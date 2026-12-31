@@ -72,7 +72,7 @@ function pipeline(resume, topic) {
     job=pending;active=chooseProvider(job);
     if(!files.exists(job+"/job_settings.json"))snapshotJob({length:lengthCfg()||LENGTHS[1],provider:active.key,reference_mode:getReferenceMode()});
   }else{
-    var config=configureNewJob(topic&&topic.ui_studio?"uistudio":topic&&topic.adaptive_visual?"adaptive":topic&&topic.dynamic_creative?"creative":!!(topic&&topic.motion_graphics)); if(!config)fail("Cancelled — no job created");
+    var config=configureNewJob(topic&&topic.ui_studio?"ui_studio":topic&&topic.adaptive_visual?"adaptive":topic&&topic.dynamic_creative?"creative":!!(topic&&topic.motion_graphics)); if(!config)fail("Cancelled — no job created");
     active=PROVIDERS[config.provider];job=C.root+"/"+Date.now();files.ensureDir(job+"/");
     save(job+"/input.json",JSON.stringify(topic||{article:true}));
     snapshotJob(config);
@@ -82,13 +82,10 @@ function pipeline(resume, topic) {
     else if(topic&&topic.motion_graphics&&topic.topic){save(job+"/topic.txt",topic.topic);save(job+"/article.txt",topic.topic);}
   }
   ensureStudioRuntime();
-  var uistudio=typeof isUiStudioJob==="function"&&isUiStudioJob(job),motion=typeof isMotionJob==="function"&&isMotionJob(job),creative=typeof isCreativeJob==="function"&&isCreativeJob(job);
-  if(uistudio)uiStudioReady();
-  else if(creative){creativeReady();if(typeof isAdaptiveJob==="function"&&isAdaptiveJob(job)&&!files.exists(C.root+"/.adaptive_version"))fail("Run bash termux/adaptive_setup.sh first; existing modes are unchanged.");}
-  else if(motion)motionReady();
+  var uiStudio=typeof isUiStudioJob==="function"&&isUiStudioJob(job),motion=typeof isMotionJob==="function"&&isMotionJob(job),creative=typeof isCreativeJob==="function"&&isCreativeJob(job);if(uiStudio)uiStudioReady();else if(creative){creativeReady();if(typeof isAdaptiveJob==="function"&&isAdaptiveJob(job)&&!files.exists(C.root+"/.adaptive_version"))fail("Run bash termux/adaptive_setup.sh first; existing modes are unchanged.");}else if(motion)motionReady();
   resetProviderWindowSession();
-  phase(uistudio?"Viral UI Studio · interactive SaaS motion":creative?(typeof isAdaptiveJob==="function"&&isAdaptiveJob(job)?"Adaptive Visual Studio 6.2":"Dynamic Creative Studio · unique visual direction"):motion?"Motion Graphics Studio · procedural animations":"Visual profile · "+studioSummary(studioJobCfg()));
-  if(files.exists(job+"/render.status")&&["RUNNING","OK"].indexOf(files.read(job+"/render.status"))>=0){if(uistudio)finishUiStudio();else if(creative)finishCreative();else if(motion)finishMotion();else render();return;}
+  phase(uiStudio?"Viral UI Studio 2.0 · Apple/SaaS animations":creative?(typeof isAdaptiveJob==="function"&&isAdaptiveJob(job)?"Adaptive Visual Studio 6.2":"Dynamic Creative Studio · unique visual direction"):motion?"Motion Graphics Studio · procedural animations":"Visual profile · "+studioSummary(studioJobCfg()));
+  if(files.exists(job+"/render.status")&&["RUNNING","OK"].indexOf(files.read(job+"/render.status"))>=0){if(uiStudio)finishUiStudio();else if(creative)finishCreative();else if(motion)finishMotion();else render();return;}
   checkpoint();
   var sourcePath = job + "/article.txt", planPath = job + "/plan.json", tag = files.getName(job);
   if (!files.exists(sourcePath)) {
@@ -102,7 +99,7 @@ function pipeline(resume, topic) {
   if(!motion)handleReferenceFlow();
   checkpoint();
   if (!files.exists(planPath)) {
-    setBadge("PLAN"); phase((uistudio?"Viral UI Studio script & UI plan (":motion?"Motion graphics script & choreography (":"Cinema script & captions (") + active.name + ")");
+    setBadge("PLAN"); phase((uiStudio?"Viral UI script & components (":motion?"Motion graphics script & choreography (":"Cinema script & captions (") + active.name + ")");
     save(planPath, JSON.stringify(creative?creativeMakeScript(files.read(sourcePath),tag,resume):makePlan(files.read(sourcePath), tag, resume), null, 2));
   }
   var p = valid(files.read(planPath), tag);
@@ -123,7 +120,7 @@ function pipeline(resume, topic) {
       save(prefix+".voice.sig",voiceSig);
     }
   }
-  if(uistudio){uiStudioReview(p);checkpoint();finishUiStudio();return;}
+  if(uiStudio){uiStudioReview(p);checkpoint();finishUiStudio();return;}
   if(creative){if(files.exists(job+"/motion_preview.status")&&files.read(job+"/motion_preview.status")==="RUNNING")creativeWait(true);var rows=creativeDesign(p);creativeReview(p,rows);checkpoint();finishCreative();return;}
   if(motion){motionReview(p);checkpoint();finishMotion();return;}
   recoverReference();
