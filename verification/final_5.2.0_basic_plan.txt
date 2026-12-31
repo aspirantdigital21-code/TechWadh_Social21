@@ -1,0 +1,17 @@
+PASS strict job and mandatory scene validation; valid plan preserves all social data
+PASS markup, unescaped quote repair, HTML entities, split accessibility lines
+PASS full raw text read immediately despite generic content description
+PASS Copy response reads complete offscreen JSON with no long hold
+PASS stable partial response scrolls to latest and copies full JSON
+PASS unlabelled offscreen response uses scoped accessibility scroll, not blind tap
+PASS wrong clipboard rejected; completed unreadable reply exits to recovery in under 35 seconds
+PASS long active generation is not stopped by the early completed-response timeout
+PASS Resume existing 5.1.4 job accepts current response without opening fresh chat or sending
+PASS Resume with saved full clipboard accepts it before even accessing provider
+PASS new job sends once; first response is captured immediately
+PASS unreadable resumed response supports manual clipboard/file import without a new request
+PASS pause while reading propagates safely without new generation
+PASS stale copy control is followed by scroll recovery; multiple scrolls keep prior matching evidence
+PASS provider window unavailable does not consume the whole generation timeout
+PASS completion control with inaccessible JSON offers bounded recovery
+BASIC PLAN REGRESSION PASSED

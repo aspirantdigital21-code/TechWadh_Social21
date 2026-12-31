@@ -1,0 +1,36 @@
+PASS landscape frame planner
+PASS landscape final dimensions/fps
+PASS landscape exact planned video duration
+PASS landscape valid output and cover
+PASS landscape source attribution
+PASS landscape moving reference displayed at planned time
+PASS landscape normal visuals before and after reference
+PASS landscape source audio muted, narration retained
+PASS landscape footage and panel photo credits
+RENDERED landscape 40.120000
+PASS portrait frame planner
+PASS portrait final dimensions/fps
+PASS portrait exact planned video duration
+PASS portrait valid output and cover
+PASS portrait source attribution
+PASS portrait moving reference displayed at planned time
+PASS portrait normal visuals before and after reference
+PASS portrait source audio muted, narration retained
+PASS portrait footage and panel photo credits
+RENDERED portrait 9.120000
+PASS square frame planner
+PASS square final dimensions/fps
+PASS square exact planned video duration
+PASS square valid output and cover
+PASS square source attribution
+PASS square moving reference displayed at planned time
+PASS square normal visuals before and after reference
+PASS square source audio muted, narration retained
+PASS square footage and panel photo credits
+RENDERED square 9.120000
+PASS normal frame planner
+PASS normal final dimensions/fps
+PASS normal exact planned video duration
+PASS normal valid output and cover
+PASS normal source attribution
+RENDERED normal 9.120000

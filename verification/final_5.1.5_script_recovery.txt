@@ -1,0 +1,125 @@
+=== test_basic_plan.js ===
+PASS strict job and mandatory scene validation; valid plan preserves all social data
+PASS markup, unescaped quote repair, HTML entities, split accessibility lines
+PASS full raw text read immediately despite generic content description
+PASS Copy response reads complete offscreen JSON with no long hold
+PASS stable partial response scrolls to latest and copies full JSON
+PASS unlabelled offscreen response uses scoped accessibility scroll, not blind tap
+PASS wrong clipboard rejected; completed unreadable reply exits to recovery in under 35 seconds
+PASS long active generation is not stopped by the early completed-response timeout
+PASS Resume existing 5.1.4 job accepts current response without opening fresh chat or sending
+PASS Resume with saved full clipboard accepts it before even accessing provider
+PASS new job sends once; first response is captured immediately
+PASS unreadable resumed response supports manual clipboard/file import without a new request
+PASS pause while reading propagates safely without new generation
+PASS stale copy control is followed by scroll recovery; multiple scrolls keep prior matching evidence
+PASS provider window unavailable does not consume the whole generation timeout
+PASS completion control with inaccessible JSON offers bounded recovery
+BASIC PLAN REGRESSION PASSED
+=== test_commentary.js ===
+PASS all legacy modes plus Creator exposed and source-only default config
+PASS 5.0 migrates old last-used API preference to app default, no key required
+PASS API is optional and remains independently selectable
+PASS cancel config creates no job
+PASS invalid URL and invalid path return to selection, cancel is not skip
+PASS valid local import persists permission and attribution
+PASS wrong job/hash or echoed schema rejected
+PASS manual JSON must match actual attached chunk
+PASS edited source-only plan invalidates review / preview state
+PASS pipeline routes new and resumed commentary before old image pipeline
+PASS ordinary job continues into original pipeline
+PASS analysis flow dispatches default automatic selected app and combines validated results
+PASS Creator settings select actual hybrid, English, style and beat alignment
+PASS Party style menu selects and persists actual party setting
+PASS Creator Resume recovers exact saved candidate without another AI request
+PASS Creator Resume never submits cached candidate for wrong job or source
+COMMENTARY JS PASSED
+=== test_floating.js ===
+PASS classifies full, floating, mini, invalid
+PASS existing native floating reused while another app is current
+PASS native launch verified and reused
+PASS Recents fallback verified
+PASS normal fallback on unsupported OEM does not retry every scene
+PASS explicit normal mode skips floating launch
+PASS coordinate mapping and unrelated app/IME occlusion
+PASS mini window is not usable
+PASS background app back is not sent
+PASS provider recovery capped at two attempts
+PASS native tree package filtering
+PASS screenshot-sized compact window reused without expansion
+PASS same-provider popup included and accepts its own tap
+PASS compact exact download and resource ID action are recognized
+PASS direct accessible download without opening viewer
+PASS image-specific overflow preferred over top app menu
+PASS unlabelled compact overflow uses image-relative coordinates then verified action
+PASS OCR menu text with confidence, rejects lone artwork word
+=== test_json_input.js ===
+PASS exact unescaped Hindi/text quote pattern
+PASS markdown / surrounding text
+PASS wrong chunk rejected
+PASS automatic response request preserved
+PASS script inner quotes and nonce
+PASS truncated JSON rejected
+PASS HTML brackets + escaped keys, wrong ID and incomplete rejection
+PASS complete clipboard path with 12792 characters
+=== test_photo_image_fixes.js ===
+PASS two technical failures then distinct third safe request
+PASS refused exact request is not repeated
+PASS third request is cricket-related but excludes named likeness and brand
+PASS symbolic reference panel preserves aspect and doesn't reuse original subject
+PASS all failed attempts return false instead of throwing
+PASS pipeline creates local card and preserves fallback marker
+PASS safe pause and session timeout are not swallowed
+PASS fresh photo capture immediately reads photo and writes article
+PASS resumed photo does not recapture
+PASS photo source cannot progress without approval/article
+PASS exact pipeline routes fresh photo to ensurePhotoArticle before reference
+PASS photo parser accepts valid tagged reply and not old reply
+PASS photo parser handles escaped quotes and nested objects safely
+PASS provider photo failure routes to manual source review
+PASS private photo analysis is not approved or bypassed
+PASS Gemini framing invoked only for generated image and original retained
+=== test_reference.js ===
+PASS actual Hindi anchor
+PASS OFF skips without discovery or selection
+PASS job settings override global
+PASS manual mode and cancel pause, not skip
+PASS invalid manual URL returns selection
+PASS invalid local path returns selection
+PASS explicit Skip is persisted
+PASS auto candidates contain merged metadata
+PASS anchor overflow cannot silently move
+PASS adjusted placement needs explicit approval
+PASS alternate anchor persisted only when approved
+PASS timeline failure no 30 second guess
+PASS approved config complete
+PASS publisher body retained
+PASS actual settings load from job snapshot rather than global
+PASS recovery changed source revokes approval and invalidates panel cache
+PASS same source verified recovery keeps exact approved settings
+=== test_video_app.js ===
+PASS provider composer attachment action recognized, stale generic plus ignored
+PASS Files prioritized over gallery and unrelated provider actions
+PASS exact staged video filename only, no partial matching or search field
+PASS ambiguous same-name rows are refused
+PASS known focused picker selected; unrelated or background app ignored
+PASS picker search types exact generated name then selects exact row, never wrong item
+PASS picker with no exact filename times out without selecting other media
+PASS upload button is not an attachment, generic chip requires verified selection
+PASS no send if actual attachment missing
+PASS verified attachment is required before and after setting prompt
+PASS response matches actual request, refuses schema echo and missing media
+PASS automatic app end-to-end controller invokes attachment, send, response and real backend action without API
+PASS resume re-reads sent request rather than reuploading
+PASS attachment failure prevents send and backend acceptance
+PASS share route explicitly targets provider and still requires attachment
+PASS picker path opens upload action and selects exact video before verification
+PASS script response parses adjacent JSON but requires exact script nonce
+VIDEO APP CONTROLLER PASSED
+
+=== test_sfx_timing.py ===
+PASS valid, missing, string, percentage, seconds/out-of-range, non-finite, boolean and malformed SFX timing
+PASS manual saved-candidate recovery and mocked API import use the same actual plan validation
+PASS strict identity, clip bounds, SFX enum and Creator effect/ID handling remain enforced
+PASS actual mixer builds frame-relative FFmpeg cue delay; legacy raw fallback is safe
+SFX TIMING REGRESSION PASSED

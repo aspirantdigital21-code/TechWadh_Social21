@@ -1,0 +1,24 @@
+139 older archive files retained. Manifest updated.
+21 existing non-manifest files edited.
+
+ACCEPTANCE_CHECKLIST.md
+CHANGELOG.md
+INSTALL.md
+KNOWN_LIMITATIONS.md
+PROJECT_MAP.md
+README.txt
+TESTING_REPORT.md
+USER_GUIDE.md
+main.js
+project.json
+src/capture.js
+src/pipeline.js
+src/plan.js
+src/settings.js
+termux/install.sh
+termux/premium.py
+termux/render.py
+termux/update.sh
+tests/run_all.py
+tests/test_photo_image_fixes.js
+tests/test_studio_settings.js

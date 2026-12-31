@@ -1,0 +1,18 @@
+PASS  process landscape status
+PASS  process landscape orient
+PASS  process landscape preview
+PASS  process landscape duration
+PASS  process portrait status
+PASS  process portrait orient
+PASS  process portrait preview
+PASS  process portrait duration
+PASS  process square status
+PASS  process square orient
+PASS  process square preview
+PASS  process square duration
+PASS  blur=True
+PASS  blur=False
+PASS  invalid crop rejected
+PASS  actual FIT letterbox and FILL cover
+
+16 passed, 0 failed

@@ -1,0 +1,28 @@
+PASS  layout orient landscape
+PASS  layout ai+ref+safe landscape
+PASS  layout ai min height landscape
+PASS  layout orient portrait
+PASS  layout ai+ref+safe portrait
+PASS  layout ai min height portrait
+PASS  layout orient square
+PASS  layout ai+ref+safe square
+PASS  layout ai min height square
+PASS  ref window continuous
+PASS  ref longer than reel raises
+PASS  ass split count
+PASS  ass split styles
+PASS  ass outside unchanged
+PASS  textcard width 1080x1920
+PASS  textcard font 1080x1920
+PASS  textcard width 1080x600
+PASS  textcard font 1080x600
+PASS  textcard width 1080x480
+PASS  textcard font 1080x480
+PASS  textcard width 540x960
+PASS  textcard font 540x960
+PASS  partial mid-scene has both slots
+PASS  pre-ref scene normal only
+PASS  one-frame normal remainder
+PASS  blocked URL rejected
+
+26 passed, 0 failed

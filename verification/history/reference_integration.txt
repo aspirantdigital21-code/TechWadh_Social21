@@ -1,0 +1,18 @@
+PASS  moving pattern blur=True
+PASS  ref audio muted blur=True
+PASS  duration ~7s blur=True
+PASS  moving pattern blur=False
+PASS  ref audio muted blur=False
+PASS  duration ~7s blur=False
+PASS  orient landscape
+PASS  preview landscape
+PASS  orient portrait
+PASS  preview portrait
+PASS  orient square
+PASS  preview square
+PASS  short interval split count
+PASS  short interval has Ref style
+PASS  clip>reel raises
+PASS  manual OOR raises rather than shifts
+
+16 passed, 0 failed

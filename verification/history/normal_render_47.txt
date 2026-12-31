@@ -1,0 +1,7 @@
+PASS normal frame planner
+PASS normal final dimensions/fps
+PASS normal exact planned video duration
+PASS normal valid output and cover
+PASS normal source attribution
+PASS normal render preserves new image/photo provenance
+RENDERED normal 9.120000

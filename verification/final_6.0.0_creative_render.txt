@@ -1,0 +1,5 @@
+PASS: source-grounded numbers, unsafe schema rejected, label bounds and collision, repeat geometry, cue timing, SVG path animation
+agent_orbit rendered 4.04
+agent_desk rendered 3.88
+scatter rendered 5.3999999999999995
+PASS actual three distinct renders, same-topic variation and persistent novelty gate /workspace/scratch/456ceba7ee35/build600/release_demo/demo.mp4

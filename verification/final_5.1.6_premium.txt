@@ -1,0 +1,7 @@
+PASS intro off 0 frames, exact audio boundary
+PASS intro quick 20 frames, exact audio boundary
+PASS intro premium 38 frames, exact audio boundary
+PASS intro documentary 63 frames, exact audio boundary
+PASS source-only premium preview/final, exact frame count, source credit
+PASS basic premium news render, data card, OCR report and matching cover
+PREMIUM STUDIO INTEGRATION PASSED

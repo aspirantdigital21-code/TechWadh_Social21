@@ -1,0 +1,8 @@
+PASS actual 8-percent bottom margin
+PASS synthetic bottom-corner mark outside framed pixels
+PASS original bytes preserved
+PASS adjustable right/bottom margin
+PASS in-place processing rejected
+PASS generated image origin credited
+PASS local fallback and photo source credited
+PASS separate approved caption for symbolic fallback

@@ -1,0 +1,2 @@
+PASS authorized local image sanitization, embedded SVG image, disclosure, Hindi text/caption encoding
+PASS sparse, external path, unsafe composition rejection

@@ -1,0 +1,8 @@
+PASS local recovery: Invalid visual concept — 1 changes
+PASS local recovery: Invalid inbox_divider h — 1 changes
+PASS local recovery: Text too large for its bounds — 4 changes
+PASS local recovery: Unsupported field in keyframe — 5 changes
+PASS local recovery: Text in caption lane — 1 changes
+PASS local recovery: Text collision — 1 changes
+PASS saved pending-job recovery, audit, actual preview and cache reuse (no provider call)
+PASS novelty gate remains enabled

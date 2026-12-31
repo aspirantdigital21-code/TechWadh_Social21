@@ -1,0 +1,22 @@
+Base: supplied InfoReel_5.1.3_ViralBold.zip
+Original files: 110; missing: 0
+Unchanged content: 94
+Changed original files (before manifest refresh):
+CHANGELOG.md
+CREATOR_MODE.md
+INSTALL.md
+PROJECT_MAP.md
+README.txt
+TESTING_REPORT.md
+main.js
+project.json
+src/commentary.js
+src/creator.js
+termux/creator.py
+termux/install.sh
+tests/run_all.py
+tests/test_commentary.js
+tests/test_creator.py
+
+Original render.py SHA256: d5491341cd02b003c71fe433afe380b6672734f2b01e05f3d0f8fc292243c5c1
+Original renderer, providers, voices and all other modules unchanged except listed files.

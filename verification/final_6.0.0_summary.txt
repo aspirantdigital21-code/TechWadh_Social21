@@ -1,0 +1,9 @@
+InfoReel 6.0.0 — Linux validation
+- Existing 28-suite full regression run: PASS.
+- Existing 5.2.0 motion JS and complete preview/final render tests: PASS.
+- New creative JS routing and strict response matching: PASS.
+- New creative Python checks, geometry novelty ledger, actual three distinct renders (two of identical topic): PASS.
+- Native librsvg+cairo backend: actual 50-frame 1080x1920 Hindi benchmark; 5.09 seconds on Linux, not a phone estimate.
+- Native preview and unchanged cached shot on Resume: PASS after cache signature fix.
+- Live Gemini/ChatGPT app/API, Android runtime, real Hindi TTS and phone benchmark: NOT TESTED.
+- Demo is fixture narration with ChatGPT-authored scene graph input rendered by production renderer.

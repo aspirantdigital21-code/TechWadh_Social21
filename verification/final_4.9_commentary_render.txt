@@ -1,0 +1,31 @@
+Landscape & portrait from full integration run (same code path unaffected by square-only mask fix):
+PASS wrong analysis id rejected
+PASS incomplete coverage rejected
+PASS wrong source hash rejected
+PASS out-of-range trim rejected
+PASS Gemini API sends real proxy bytes, fps and timestamp prompt (mock transport)
+PASS approval required before export
+PASS changed settings invalidate approval
+PASS actual 320x180 source -> 1080x1920 H.264/AAC preview + final, freeze/replay labels, source credits
+PASS changed source invalidates timeline
+PASS wrong analysis id rejected
+PASS incomplete coverage rejected
+PASS wrong source hash rejected
+PASS out-of-range trim rejected
+PASS Gemini API sends real proxy bytes, fps and timestamp prompt (mock transport)
+PASS approval required before export
+PASS changed settings invalidate approval
+PASS actual 180x320 source -> 1080x1920 H.264/AAC preview + final, freeze/replay labels, source credits
+PASS changed source invalidates timeline
+
+Square with corrected chroma radius, authorization/audio mix and privacy blur:
+PASS wrong analysis id rejected
+PASS incomplete coverage rejected
+PASS wrong source hash rejected
+PASS out-of-range trim rejected
+PASS Gemini API sends real proxy bytes, fps and timestamp prompt (mock transport)
+PASS approval required before export
+PASS changed settings invalidate approval
+PASS actual 240x240 source -> 1080x1920 H.264/AAC preview + final, freeze/replay labels, source credits, authorized source audio mix + privacy blur
+PASS changed source invalidates timeline
+COMMENTARY INTEGRATION PASSED

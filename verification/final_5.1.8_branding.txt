@@ -1,0 +1,1 @@
+PASS basic smart layout with logo, branded intro and cover

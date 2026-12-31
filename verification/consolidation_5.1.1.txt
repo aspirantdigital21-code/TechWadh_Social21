@@ -1,0 +1,6 @@
+PASS generated main.js byte-for-byte matches integrated 5.1.1
+PASS all JavaScript regression test files
+PASS targeted Party Banter prompt and real Hindi caption frame rendering
+PASS all Termux Python syntax; install.sh shell syntax
+Prior full 5.1 renderer tests retained, not repeated for consolidation.
+Android and live provider behavior and creator quality remain unverified.

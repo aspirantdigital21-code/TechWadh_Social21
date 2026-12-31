@@ -1,0 +1,3 @@
+PASS Python compilation
+PASS install/update shell syntax
+PASS AutoJs6 bundle syntax after substituting XML literals

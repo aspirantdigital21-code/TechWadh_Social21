@@ -1,0 +1,1 @@
+PASS persistent Studio defaults, per-job override, legacy compatibility, automatic/manual gates, safety checkpoint and invalidation

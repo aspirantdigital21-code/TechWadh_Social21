@@ -1,0 +1,13 @@
+PASS all 12 modes exposed and source-only default config
+PASS 5.0 migrates old last-used API preference to app default, no key required
+PASS API is optional and remains independently selectable
+PASS cancel config creates no job
+PASS invalid URL and invalid path return to selection, cancel is not skip
+PASS valid local import persists permission and attribution
+PASS wrong job/hash or echoed schema rejected
+PASS manual JSON must match actual attached chunk
+PASS edited source-only plan invalidates review / preview state
+PASS pipeline routes new and resumed commentary before old image pipeline
+PASS ordinary job continues into original pipeline
+PASS analysis flow dispatches default automatic selected app and combines validated results
+COMMENTARY JS PASSED

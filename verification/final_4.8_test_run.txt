@@ -1,0 +1,184 @@
+
+=== test_metadata_contract.py ===
+PASS actual fetch status
+PASS canonical path
+PASS original and redirect URLs
+PASS actual discovered video
+PASS merged metadata
+PASS body and video URL retained
+
+=== test_auto_timing.py ===
+PASS  float(None) raises
+PASS  ref_window null optional
+PASS  ref_window null required raises
+PASS  audio_only no error
+PASS  audio_only scenes
+PASS  audio_only total > 0
+PASS  audio_only ref null
+PASS  full timeline no error
+PASS  full timeline has ref window
+PASS  mid-scene dual slots possible
+PASS  og:video found
+PASS  jsonld found
+PASS  iframe found
+PASS  relative resolved
+PASS  kinds present
+PASS  actual JS Hindi anchor scoring
+
+16 passed, 0 failed
+
+=== test_ref_layout.py ===
+PASS  layout orient landscape
+PASS  layout ai+ref+safe landscape
+PASS  layout ai min height landscape
+PASS  layout orient portrait
+PASS  layout ai+ref+safe portrait
+PASS  layout ai min height portrait
+PASS  layout orient square
+PASS  layout ai+ref+safe square
+PASS  layout ai min height square
+PASS  ref window continuous
+PASS  ref longer than reel raises
+PASS  ass split count
+PASS  ass split styles
+PASS  ass outside unchanged
+PASS  textcard width 1080x1920
+PASS  textcard font 1080x1920
+PASS  textcard width 1080x600
+PASS  textcard font 1080x600
+PASS  textcard width 1080x480
+PASS  textcard font 1080x480
+PASS  textcard width 540x960
+PASS  textcard font 540x960
+PASS  partial mid-scene has both slots
+PASS  pre-ref scene normal only
+PASS  one-frame normal remainder
+PASS  blocked URL rejected
+
+26 passed, 0 failed
+
+=== test_ffmpeg_ref.py ===
+PASS  process landscape status
+PASS  process landscape orient
+PASS  process landscape preview
+PASS  process landscape duration
+PASS  process portrait status
+PASS  process portrait orient
+PASS  process portrait preview
+PASS  process portrait duration
+PASS  process square status
+PASS  process square orient
+PASS  process square preview
+PASS  process square duration
+PASS  blur=True
+PASS  blur=False
+PASS  invalid crop rejected
+PASS  actual FIT letterbox and FILL cover
+
+16 passed, 0 failed
+
+=== test_integration_render.py ===
+PASS  moving pattern blur=True
+PASS  ref audio muted blur=True
+PASS  duration ~7s blur=True
+PASS  moving pattern blur=False
+PASS  ref audio muted blur=False
+PASS  duration ~7s blur=False
+PASS  orient landscape
+PASS  preview landscape
+PASS  orient portrait
+PASS  preview portrait
+PASS  orient square
+PASS  preview square
+PASS  short interval split count
+PASS  short interval has Ref style
+PASS  clip>reel raises
+PASS  manual OOR raises rather than shifts
+
+16 passed, 0 failed
+
+=== test_reference.js ===
+PASS actual Hindi anchor
+PASS OFF skips without discovery or selection
+PASS job settings override global
+PASS manual mode and cancel pause, not skip
+PASS invalid manual URL returns selection
+PASS invalid local path returns selection
+PASS explicit Skip is persisted
+PASS auto candidates contain merged metadata
+PASS anchor overflow cannot silently move
+PASS adjusted placement needs explicit approval
+PASS alternate anchor persisted only when approved
+PASS timeline failure no 30 second guess
+PASS approved config complete
+PASS publisher body retained
+PASS actual settings load from job snapshot rather than global
+PASS recovery changed source revokes approval and invalidates panel cache
+PASS same source verified recovery keeps exact approved settings
+
+=== test_studio.py ===
+PASS actual Termux-style health command and storage verification
+PASS actual backup ZIP, restoreable files, completed jobs excluded
+
+=== test_photo_image_fixes.js ===
+PASS two technical failures then distinct third safe request
+PASS refused exact request is not repeated
+PASS third request is cricket-related but excludes named likeness and brand
+PASS symbolic reference panel preserves aspect and doesn't reuse original subject
+PASS all failed attempts return false instead of throwing
+PASS pipeline creates local card and preserves fallback marker
+PASS safe pause and session timeout are not swallowed
+PASS fresh photo capture immediately reads photo and writes article
+PASS resumed photo does not recapture
+PASS photo source cannot progress without approval/article
+PASS exact pipeline routes fresh photo to ensurePhotoArticle before reference
+PASS photo parser accepts valid tagged reply and not old reply
+PASS photo parser handles escaped quotes and nested objects safely
+PASS provider photo failure routes to manual source review
+PASS private photo analysis is not approved or bypassed
+PASS Gemini framing invoked only for generated image and original retained
+
+=== test_floating.js ===
+PASS classifies full, floating, mini, invalid
+PASS existing native floating reused while another app is current
+PASS native launch verified and reused
+PASS Recents fallback verified
+PASS normal fallback on unsupported OEM does not retry every scene
+PASS explicit normal mode skips floating launch
+PASS coordinate mapping and unrelated app/IME occlusion
+PASS mini window is not usable
+PASS background app back is not sent
+PASS provider recovery capped at two attempts
+PASS native tree package filtering
+PASS screenshot-sized compact window reused without expansion
+PASS same-provider popup included and accepts its own tap
+PASS compact exact download and resource ID action are recognized
+PASS direct accessible download without opening viewer
+PASS image-specific overflow preferred over top app menu
+PASS unlabelled compact overflow uses image-relative coordinates then verified action
+PASS OCR menu text with confidence, rejects lone artwork word
+
+=== test_image_frame.py ===
+PASS actual 8-percent bottom margin
+PASS synthetic bottom-corner mark outside framed pixels
+PASS original bytes preserved
+PASS adjustable right/bottom margin
+PASS in-place processing rejected
+PASS generated image origin credited
+PASS local fallback and photo source credited
+PASS separate approved caption for symbolic fallback
+
+=== test_full_render.py ===
+PASS landscape frame planner
+PASS landscape final dimensions/fps
+PASS landscape exact planned video duration
+PASS landscape valid output and cover
+PASS landscape source attribution
+PASS landscape moving reference displayed at planned time
+PASS landscape normal visuals before and after reference
+PASS landscape source audio muted, narration retained
+PASS landscape footage and panel photo credits
+RENDERED landscape 40.120000
+PASS portrait frame planner
+
+[Packaging checkpoint: full-resolution test suite still running. Prior actual render outputs are in verification/history/.]

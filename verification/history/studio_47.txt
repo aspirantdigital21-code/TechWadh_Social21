@@ -1,0 +1,2 @@
+PASS actual Termux-style health command and storage verification
+PASS actual backup ZIP, restoreable files, completed jobs excluded

@@ -1,0 +1,6 @@
+PASS actual fetch status
+PASS canonical path
+PASS original and redirect URLs
+PASS actual discovered video
+PASS merged metadata
+PASS body and video URL retained

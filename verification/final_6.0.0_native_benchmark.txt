@@ -1,0 +1,1 @@
+{"backend": "ctypes-librsvg", "seconds": 5.09, "frames": 50, "resolution": "1080x1920", "output": "/workspace/scratch/456ceba7ee35/build600/native_benchmark.mp4"}

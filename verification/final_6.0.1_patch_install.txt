@@ -1,0 +1,5 @@
+INFOREEL 6.0.1 CREATIVE RECOVERY INSTALLED & VERIFIED
+Updated 8 files. Backup: /workspace/scratch/456ceba7ee35/build601/patchtest/InfoReel_6.0.1_backup_20261231_141345_6
+Existing jobs, narration, SVG renderer and settings untouched.
+Restart AutoJs6 main.js, then Resume the existing job.
+INFOREEL 6.0.1 CREATIVE RECOVERY ALREADY INSTALLED

@@ -1,0 +1,18 @@
+PASS provider composer attachment action recognized, stale generic plus ignored
+PASS Files prioritized over gallery and unrelated provider actions
+PASS exact staged video filename only, no partial matching or search field
+PASS ambiguous same-name rows are refused
+PASS known focused picker selected; unrelated or background app ignored
+PASS picker search types exact generated name then selects exact row, never wrong item
+PASS picker with no exact filename times out without selecting other media
+PASS upload button is not an attachment, generic chip requires verified selection
+PASS no send if actual attachment missing
+PASS verified attachment is required before and after setting prompt
+PASS response matches actual request, refuses schema echo and missing media
+PASS automatic app end-to-end controller invokes attachment, send, response and real backend action without API
+PASS resume re-reads sent request rather than reuploading
+PASS attachment failure prevents send and backend acceptance
+PASS share route explicitly targets provider and still requires attachment
+PASS picker path opens upload action and selects exact video before verification
+PASS script response parses adjacent JSON but requires exact script nonce
+VIDEO APP CONTROLLER PASSED

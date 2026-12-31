@@ -1,0 +1,18 @@
+PASS  float(None) raises
+PASS  ref_window null optional
+PASS  ref_window null required raises
+PASS  audio_only no error
+PASS  audio_only scenes
+PASS  audio_only total > 0
+PASS  audio_only ref null
+PASS  full timeline no error
+PASS  full timeline has ref window
+PASS  mid-scene dual slots possible
+PASS  og:video found
+PASS  jsonld found
+PASS  iframe found
+PASS  relative resolved
+PASS  kinds present
+PASS  actual JS Hindi anchor scoring
+
+16 passed, 0 failed

@@ -1,0 +1,16 @@
+PASS two technical failures then distinct third safe request
+PASS refused exact request is not repeated
+PASS third request is cricket-related but excludes named likeness and brand
+PASS symbolic reference panel preserves aspect and doesn't reuse original subject
+PASS all failed attempts return false instead of throwing
+PASS pipeline creates local card and preserves fallback marker
+PASS safe pause and session timeout are not swallowed
+PASS fresh photo capture immediately reads photo and writes article
+PASS resumed photo does not recapture
+PASS photo source cannot progress without approval/article
+PASS exact pipeline routes fresh photo to ensurePhotoArticle before reference
+PASS photo parser accepts valid tagged reply and not old reply
+PASS photo parser handles escaped quotes and nested objects safely
+PASS provider photo failure routes to manual source review
+PASS private photo analysis is not approved or bypassed
+PASS Gemini framing invoked only for generated image and original retained

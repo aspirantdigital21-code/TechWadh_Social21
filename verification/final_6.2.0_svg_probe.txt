@@ -1,0 +1,2 @@
+ffmpeg-librsvg
+ctypes-librsvg

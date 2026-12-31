@@ -1,0 +1,17 @@
+152 prior files retained. Changes (excluding manifest):
+CHANGELOG.md
+KNOWN_LIMITATIONS.md
+PROJECT_MAP.md
+README.txt
+TESTING_REPORT.md
+build.py
+main.js
+project.json
+src/boot.js
+src/menu.js
+src/pipeline.js
+src/plan.js
+src/settings.js
+termux/install.sh
+termux/update.sh
+Prior render.py, premium.py, commentary.py, creator.py, tts.py and all existing Python renderer modules unchanged.

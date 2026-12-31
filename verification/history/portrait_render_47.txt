@@ -1,0 +1,11 @@
+PASS portrait frame planner
+PASS portrait final dimensions/fps
+PASS portrait exact planned video duration
+PASS portrait valid output and cover
+PASS portrait source attribution
+PASS portrait reference-panel generated provenance
+PASS portrait moving reference displayed at planned time
+PASS portrait normal visuals before and after reference
+PASS portrait source audio muted, narration retained
+PASS portrait footage and panel photo credits
+RENDERED portrait 9.120000

@@ -1,0 +1,1 @@
+PASS actual 1080x1920 motion graphics full render, generated cover, long-scene motion, 3-card grid, comparison and exact duration

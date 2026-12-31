@@ -1,0 +1,7 @@
+PASS unsubmitted app request rejected
+PASS stale app nonce rejected
+PASS app missing actual media rejected
+PASS incomplete timestamp coverage rejected
+PASS app JSON validated, source mapping and method provenance retained
+PASS selected ChatGPT video-capable app uses the same backend
+APP ANALYSIS CONTRACT PASSED

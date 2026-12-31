@@ -1,0 +1,9 @@
+phish_editorial [{'coverage_peak': 0.633, 'coverage_mean': 0.623, 'movement': 573.9, 'area_change': 0.243, 'continuity_matches': [], 'note': 'Geometric heuristic, not a subjective art score'}, {'coverage_peak': 0.537, 'coverage_mean': 0.529, 'movement': 628.2, 'area_change': 0.21, 'continuity_matches': ['hero'], 'note': 'Geometric heuristic, not a subjective art score'}, {'coverage_peak': 0.533, 'coverage_mean': 0.524, 'movement': 433.5, 'area_change': 0.361, 'continuity_matches': ['hero'], 'note': 'Geometric heuristic, not a subjective art score'}]
+rendered phish_editorial
+phish_abstract [{'coverage_peak': 0.392, 'coverage_mean': 0.374, 'movement': 1989.2, 'area_change': 0.145, 'continuity_matches': [], 'note': 'Geometric heuristic, not a subjective art score'}]
+rendered phish_abstract
+science [{'coverage_peak': 0.487, 'coverage_mean': 0.314, 'movement': 171.8, 'area_change': 0.317, 'continuity_matches': [], 'note': 'Geometric heuristic, not a subjective art score'}]
+rendered science
+finance [{'coverage_peak': 0.383, 'coverage_mean': 0.276, 'movement': 556.4, 'area_change': 0.549, 'continuity_matches': [], 'note': 'Geometric heuristic, not a subjective art score'}]
+rendered finance
+PASS four topic-specific creative treatments, same topic variation, 3-scene continuity, safe graph, actual SVG raster, full MP4 and cached Resume

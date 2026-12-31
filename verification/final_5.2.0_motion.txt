@@ -1,0 +1,2 @@
+PASS all ten procedural layouts, animation frames, strict grounded numbers, comparison/timeline, sensitive fallback, caption and clip compositing
+PASS real preview and full H.264/AAC render, Hindi libass captions, clip shorter than narration, credits, cover, timing

@@ -1,0 +1,7 @@
+PASS unchanged 4.7 helper termux/fetch.py: a4ead09a1b87e3c2fc5df8460b69eb82578c57a456442201ddc97f526ef0c7b5
+PASS unchanged 4.7 helper termux/image_frame.py: e81ff61d00a25cf89571462bbc6b94f9556d9f5bedf3e54f1980829e7aa4dbcc
+PASS unchanged 4.7 helper termux/imgsearch.py: dadaa843fb00e6a0a033a7be22b151e3a46fd5253435c78a8ce5042cbdba178e
+PASS unchanged 4.7 helper termux/ref_video.py: c0dc5c579f1bb0719d5d9153d2c3e9ecbd877ccb5d2cd8d0e1dcebee42b4e929
+PASS unchanged 4.7 helper termux/render.py: d5491341cd02b003c71fe433afe380b6672734f2b01e05f3d0f8fc292243c5c1
+PASS unchanged 4.7 helper termux/studio.py: 40e6886d4ddd922b48a24cca95d876fbab4c1a0aaf556221b0d9b2c77c9062fa
+PASS unchanged 4.7 helper termux/tts.py: 3f94ea893ae13baa227c46f2a7a2793f5f98602e6e9a7a976f7fd649b98b0eb7

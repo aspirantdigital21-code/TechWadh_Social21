@@ -1,0 +1,17 @@
+PASS actual Hindi anchor
+PASS OFF skips without discovery or selection
+PASS job settings override global
+PASS manual mode and cancel pause, not skip
+PASS invalid manual URL returns selection
+PASS invalid local path returns selection
+PASS explicit Skip is persisted
+PASS auto candidates contain merged metadata
+PASS anchor overflow cannot silently move
+PASS adjusted placement needs explicit approval
+PASS alternate anchor persisted only when approved
+PASS timeline failure no 30 second guess
+PASS approved config complete
+PASS publisher body retained
+PASS actual settings load from job snapshot rather than global
+PASS recovery changed source revokes approval and invalidates panel cache
+PASS same source verified recovery keeps exact approved settings

@@ -1,0 +1,42 @@
+PASS all legacy modes plus Creator exposed and source-only default config
+PASS 5.0 migrates old last-used API preference to app default, no key required
+PASS API is optional and remains independently selectable
+PASS cancel config creates no job
+PASS invalid URL and invalid path return to selection, cancel is not skip
+PASS valid local import persists permission and attribution
+PASS wrong job/hash or echoed schema rejected
+PASS manual JSON must match actual attached chunk
+PASS edited source-only plan invalidates review / preview state
+PASS pipeline routes new and resumed commentary before old image pipeline
+PASS ordinary job continues into original pipeline
+PASS analysis flow dispatches default automatic selected app and combines validated results
+PASS Creator settings select actual hybrid, English, style and beat alignment
+PASS Party style menu selects and persists actual party setting
+COMMENTARY JS PASSED
+PASS Party prompt and mode validation; auto/witty routing, non-party separation, source/hybrid, English/Hinglish and actual Hindi punchline render
+PASS exact unescaped Hindi/text quote pattern
+PASS markdown / surrounding text
+PASS wrong chunk rejected
+PASS automatic response request preserved
+PASS script inner quotes and nonce
+PASS truncated JSON rejected
+PASS HTML brackets + escaped keys, wrong ID and incomplete rejection
+PASS complete clipboard path with 12792 characters
+PASS provider composer attachment action recognized, stale generic plus ignored
+PASS Files prioritized over gallery and unrelated provider actions
+PASS exact staged video filename only, no partial matching or search field
+PASS ambiguous same-name rows are refused
+PASS known focused picker selected; unrelated or background app ignored
+PASS picker search types exact generated name then selects exact row, never wrong item
+PASS picker with no exact filename times out without selecting other media
+PASS upload button is not an attachment, generic chip requires verified selection
+PASS no send if actual attachment missing
+PASS verified attachment is required before and after setting prompt
+PASS response matches actual request, refuses schema echo and missing media
+PASS automatic app end-to-end controller invokes attachment, send, response and real backend action without API
+PASS resume re-reads sent request rather than reuploading
+PASS attachment failure prevents send and backend acceptance
+PASS share route explicitly targets provider and still requires attachment
+PASS picker path opens upload action and selects exact video before verification
+PASS script response parses adjacent JSON but requires exact script nonce
+VIDEO APP CONTROLLER PASSED

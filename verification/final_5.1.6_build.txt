@@ -1,0 +1,5 @@
+main.js ready
+PASS shell syntax
+PASS Python syntax
+PASS bundled JS syntax (AutoJs6 XML literals substituted for Node parser)
+PASS persistent Studio defaults, per-job override, legacy compatibility, automatic/manual gates, safety checkpoint and invalidation
