@@ -1,7 +1,7 @@
 # Edit files in src/, then run: python build.py  (creates main.js)
 from pathlib import Path
 root = Path(__file__).parent
-order = "config ui sheet floating utils settings images source provider reference plan capture voice video_app creator commentary motion creative adaptive ui_studio doc_studio pipeline menu boot status_hud".split()
+order = "config ui sheet floating utils settings images source provider reference plan capture voice video_app creator commentary motion creative adaptive ui_studio doc_studio pipeline menu boot live_toast".split()
 code = "".join((root / "src" / f"{n}.js").read_text(encoding="utf-8") for n in order)
 (root / "main.js").write_text(code, encoding="utf-8")
 print("main.js ready")

@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Documentary / Evidence Board Studio 2.0 (120 Styles · 14 Structural Engines · 5 HUD Worlds).
+"""Documentary / Evidence Board Studio 2.0 (120 Themes · 14 Structural Engines · 4 HUD Worlds).
 
-100% phone-native Pillow + FFmpeg investigative documentary renderer:
-- 120 contrast-verified styles (termux/doc_themes.py): 6 families x 4 palettes x 5 placement/HUD/transition variants
-- 14 Specialized Structural Documentary Engines:
-    Original 8 (upgraded with placement variance + polish fixes):
+100% phone-native Pillow + FFmpeg investigative renderer:
+- 120 contrast-verified themes across 10 investigative worlds (termux/doc_themes.py)
+  with varied placement profiles, card tilt polarity, 4 HUD styles, 5 transitions & 4 caption styles
+- 14 Specialized Documentary Structural Engines:
+    Original 8 (upgraded & bug-fixed):
       evidence_cutout, redaction_reveal, connection_web, money_trail,
       chronicle_timeline, quote_dossier, verdict_split, case_verdict_cta
-    6 BRAND-NEW Structural Archetypes:
-      suspect_dossier, bar_evidence, headline_stack, leak_chat_log,
-      bento_dossier, split_expose
-- 5 Distinct Documentary HUDs (file_header, classified_bar, newsroom_ticker, minimal_exhibit, timecode_rec)
-- 4 Subtitle Styles (ink_box, yellow_marker, news_lower_third, floating_clean)
-- 5 Transitions (paper_slide_left, dossier_flip_up, zoom_focus, crossfade, hard_cut)
-- Polish fixes: tight figure oval, bottom-to-top connection string (never crosses text),
-  clipped dark-mode highlighter sweep (zero dimmed unhighlighted text).
+    NEW 6 Non-Box / Asymmetric Structural Layouts:
+      split_dossier, bar_evidence, suspect_profile, leaked_chat,
+      evidence_grid, headline_stack
+- All 4 polish fixes applied:
+    1. Dynamic tight oval around key_figure in evidence_cutout
+    2. Bottom-edge-to-pin red string in connection_web (zero text crossing)
+    3. Clean mid-sweep dark-mode yellow highlighter contrast (alpha-clipped text)
+    4. Crisp digits in Roman Hinglish captions (TTS keeps spoken words)
 """
 
 from __future__ import annotations
@@ -81,6 +82,10 @@ def read_json(path: Path, default: Any = None) -> Any:
         return json.loads(path.read_text(encoding="utf-8"))
     except Exception:
         return default
+
+def _btn_fg(bg: tuple[int, int, int]) -> tuple[int, int, int]:
+    lum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2]
+    return (15, 23, 42) if lum > 170 else (255, 255, 255)
 
 # ---------------------------------------------------------------------------
 # Validated Font Loader
@@ -222,12 +227,8 @@ def wrap_lines(draw: ImageDraw.ImageDraw, text: Any, font: Any, max_w: int, max_
         lines[-1] = last
     return lines
 
-def _btn_fg(bg: tuple[int, int, int]) -> tuple[int, int, int]:
-    lum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2]
-    return (15, 23, 42) if lum > 175 else (255, 255, 255)
-
 # ---------------------------------------------------------------------------
-# Clipped Highlighter Helper (Fixes Dark-Mode Mid-Sweep Dimming Bug!)
+# Clean Mid-Sweep Highlighter Helper (Fixes Dark-Mode Mid-Sweep Contrast!)
 # ---------------------------------------------------------------------------
 
 def draw_highlighted_line(
@@ -237,20 +238,23 @@ def draw_highlighted_line(
     text: str,
     font: Any,
     theme: dict[str, Any],
-    sweep_p: float,
+    hl_prog: float,
 ) -> None:
     d = ImageDraw.Draw(target_img)
     tw, th = tsize(d, text, font)
-    # 1) Draw full unhighlighted text in crisp theme ink
+    hp = clamp(hl_prog)
+    # 1. Draw full unhighlighted text in theme ink
     d.text((x, y), text, font=font, fill=(*theme["ink"], 255))
-    # 2) If highlighter is sweeping, composite ONLY the swept width with dark ink on yellow
-    if sweep_p > 0.02 and tw > 4:
-        sw = int((tw + 14) * clamp(sweep_p))
-        if sw > 4:
-            strip = Image.new("RGBA", (sw, th + 16), (*theme["hl"], 232))
-            sd = ImageDraw.Draw(strip)
-            sd.text((6, -2), text, font=font, fill=(18, 16, 14, 255))
-            target_img.alpha_composite(strip, (x - 6, y + 2))
+    if hp <= 0.02:
+        return
+    # 2. Draw highlighted yellow strip clipped to exact sweep width + dark ink text on top
+    sw = int((tw + 14) * hp)
+    if sw <= 4:
+        return
+    strip = Image.new("RGBA", (sw, th + 16), (*theme["hl"], 230))
+    sd = ImageDraw.Draw(strip)
+    sd.text((6, 4), text, font=font, fill=(18, 16, 14, 255))
+    target_img.alpha_composite(strip, (x - 6, y - 4))
 
 # ---------------------------------------------------------------------------
 # Cached Documentary Paper / Corkboard Background + Film Grain + Vignette
@@ -330,11 +334,11 @@ def draw_stamp(canvas: Image.Image, text: str, cx: int, cy: int, col: tuple[int,
     scale = lerp(1.55, 1.0, clamp(k))
     lbl = _clean(text).upper()[:16]
     f = get_font("bold", 34)
-    tmp = Image.new("RGBA", (420, 120), (0, 0, 0, 0))
+    tmp = Image.new("RGBA", (440, 120), (0, 0, 0, 0))
     td = ImageDraw.Draw(tmp)
     tw, th = tsize(td, lbl, f)
     bw, bh = tw + 44, th + 28
-    x0, y0 = (420 - bw) // 2, (120 - bh) // 2
+    x0, y0 = (440 - bw) // 2, (120 - bh) // 2
     td.rounded_rectangle((x0, y0, x0 + bw, y0 + bh), radius=10, outline=(*col, 235), width=6)
     td.rounded_rectangle((x0 + 6, y0 + 6, x0 + bw - 6, y0 + bh - 6), radius=6, outline=(*col, 150), width=2)
     td.text((x0 + 22, y0 + 12), lbl, font=f, fill=(*col, 240))
@@ -350,64 +354,63 @@ def draw_paper_card(
     y: int,
     w: int,
     h: int,
-    radius: int = 12,
+    radius: int | None = None,
     border_col: tuple[int, int, int] | None = None,
 ) -> None:
+    r = theme.get("radius", 12) if radius is None else radius
     d = ImageDraw.Draw(canvas)
-    d.rounded_rectangle((x + 8, y + 12, x + w + 8, y + h + 12), radius=radius, fill=(0, 0, 0, 68 if theme["mode"] == "dark" else 42))
-    d.rounded_rectangle((x, y, x + w, y + h), radius=radius, fill=(*theme["paper"], 255), outline=(*(border_col or theme["border"]), 255), width=2)
+    d.rounded_rectangle((x + 8, y + 12, x + w + 8, y + h + 12), radius=r, fill=(0, 0, 0, 68 if theme["mode"] == "dark" else 42))
+    d.rounded_rectangle((x, y, x + w, y + h), radius=r, fill=(*theme["paper"], 255), outline=(*(border_col or theme["border"]), 255), width=2)
 
 def draw_check(d: ImageDraw.ImageDraw, cx: int, cy: int, s: int = 12, col: tuple[int, int, int] = (255, 255, 255), w: int = 3) -> None:
     d.line([(cx - int(s * 0.55), cy), (cx - int(s * 0.12), cy + int(s * 0.45)), (cx + int(s * 0.62), cy - int(s * 0.45))], fill=(*col, 255), width=w, joint="curve")
 
+def _place_x(theme: dict[str, Any], base_w: int) -> int:
+    pl = theme.get("placement", "centered")
+    if pl == "left_heavy":
+        return 34
+    if pl == "right_heavy":
+        return W - base_w - 34
+    return (W - base_w) // 2
+
 # ---------------------------------------------------------------------------
-# 5 Distinct Documentary HUD Styles
+# 4 Distinct Documentary HUD Worlds
 # ---------------------------------------------------------------------------
 
-def draw_doc_hud(canvas: Image.Image, theme: dict[str, Any], overall_p: float, idx: int, total: int, case_id: str, handle: str, fidx: int) -> None:
+def draw_doc_hud(canvas: Image.Image, theme: dict[str, Any], overall_p: float, idx: int, total: int, case_id: str, handle: str, category: str = "") -> None:
+    style = theme.get("hud_style", "dossier_header")
     d = ImageDraw.Draw(canvas)
-    style = theme.get("hud_style", "file_header")
-    mf = get_font("mono", 17)
     h = _clean(handle)
 
     if style == "minimal_exhibit":
         if h:
-            tw, _ = tsize(d, h, get_font("bold", 17, h))
-            d.text(((W - tw) // 2, 38), h, font=get_font("bold", 17, h), fill=(*theme["muted"], 195))
+            f = get_font("mono", 16, h)
+            tw, _ = tsize(d, h, f)
+            d.text(((W - tw) // 2, 34), h, font=f, fill=(*theme["muted"], 195))
         return
 
-    if style == "classified_bar":
-        d.rounded_rectangle((44, 30, 232, 62), radius=6, fill=(*theme["accent"], 255))
-        d.text((58, 37), f"CASE #{case_id}  CONFID.", font=get_font("mono", 15), fill=(*_btn_fg(theme["accent"]), 255))
-        d.text((248, 37), f"EX-{idx + 1:02d}/{total:02d}", font=mf, fill=(*theme["muted"], 255))
+    if style == "press_masthead":
+        cat = _clean(category or "INVESTIGATION").upper()[:18]
+        d.rounded_rectangle((44, 30, 44 + tsize(d, cat, get_font("bold", 15))[0] + 24, 58), radius=4, fill=(*theme["accent"], 255))
+        d.text((56, 35), cat, font=get_font("bold", 15), fill=(*_btn_fg(theme["accent"]), 255))
+        if h:
+            f = get_font("bold", 16, h)
+            tw, _ = tsize(d, h, f)
+            d.text((W - 44 - tw, 35), h, font=f, fill=(*theme["ink"], 220))
+        d.line([(44, 68), (W - 44, 68)], fill=(*theme["ink"], 180), width=2)
+        return
+
+    if style == "classified_stamp":
+        mf = get_font("mono", 16)
+        d.rounded_rectangle((44, 30, 232, 60), radius=4, outline=(*theme["accent"], 220), width=2)
+        d.text((54, 36), f"CASE #{case_id} [{idx+1}/{total}]", font=mf, fill=(*theme["accent"], 255))
         if h:
             tw, _ = tsize(d, h, mf)
-            d.text((W - 44 - tw, 37), h, font=mf, fill=(*theme["muted"], 220))
+            d.text((W - 44 - tw, 36), h, font=mf, fill=(*theme["muted"], 210))
         return
 
-    if style == "newsroom_ticker":
-        d.rectangle((0, 0, W, 62), fill=(15, 20, 30, 240))
-        d.rectangle((0, 58, int(W * clamp(overall_p)), 62), fill=(*theme["accent"], 255))
-        d.ellipse((24, 24, 36, 36), fill=(239, 68, 68, 255))
-        d.text((48, 20), f"SPECIAL REPORT  |  PART {idx + 1}/{total}", font=get_font("bold", 18), fill=(248, 250, 252, 255))
-        if h:
-            tw, _ = tsize(d, h, get_font("med", 17, h))
-            d.text((W - 24 - tw, 20), h, font=get_font("med", 17, h), fill=(148, 163, 184, 255))
-        return
-
-    if style == "timecode_rec":
-        blink = (fidx // 12) % 2 == 0
-        if blink:
-            d.ellipse((44, 38, 56, 50), fill=(239, 68, 68, 255))
-        sec = fidx // FPS
-        tc = f"REC  00:{sec:02d}:{fidx % FPS:02d}  //  EX-{idx + 1:02d}"
-        d.text((66, 34), tc, font=mf, fill=(*theme["accent"], 255))
-        if h:
-            tw, _ = tsize(d, h, mf)
-            d.text((W - 44 - tw, 34), h, font=mf, fill=(*theme["muted"], 220))
-        return
-
-    # Default: file_header
+    # Default: dossier_header
+    mf = get_font("mono", 17)
     d.text((44, 34), f"FILE #{case_id}  |  EXHIBIT {idx + 1:02d}/{total:02d}", font=mf, fill=(*theme["accent"], 255))
     if h:
         tw, _ = tsize(d, h, mf)
@@ -418,7 +421,7 @@ def draw_doc_hud(canvas: Image.Image, theme: dict[str, Any], overall_p: float, i
         d.line([(44, 66), (44 + pw, 66)], fill=(*theme["accent"], 255), width=4)
 
 # ---------------------------------------------------------------------------
-# 4 Documentary Subtitle Styles (Drawn AFTER transitions -> zero ghosting)
+# 4 Distinct Documentary Caption Styles
 # ---------------------------------------------------------------------------
 
 def draw_doc_captions(canvas: Image.Image, theme: dict[str, Any], caption_text: str, t_norm: float) -> None:
@@ -440,33 +443,30 @@ def draw_doc_captions(canvas: Image.Image, theme: dict[str, Any], caption_text: 
 
     sample = " ".join(chunk)
     d = ImageDraw.Draw(canvas)
+    style = theme.get("caption_style", "dark_ink_bar")
+    w_key = "mono" if style == "typewriter_strip" else "bold"
     f_size = 40
     for sz in (44, 42, 40, 36, 32, 28):
-        ft = get_font("bold", sz, sample)
+        ft = get_font(w_key, sz, sample)
         if all(tsize(d, " ".join(ln), ft)[0] <= 620 for ln in lines):
             f_size = sz
             break
-    f = get_font("bold", f_size, sample)
+    f = get_font(w_key, f_size, sample)
     line_h = int(f_size * 1.38)
     base_y = 1044 if len(lines) == 2 else 1076
-    style = theme.get("caption_style", "ink_box")
+    max_lw = max(tsize(d, " ".join(ln), f)[0] for ln in lines)
 
-    if style == "news_lower_third":
+    if style in ("dark_ink_bar", "typewriter_strip"):
+        bx0, by0 = (W - max_lw) // 2 - 26, base_y - 14
+        bx1, by1 = (W + max_lw) // 2 + 26, base_y + len(lines) * line_h + 6
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         od = ImageDraw.Draw(ov)
-        od.rectangle((0, base_y - 18, W, base_y + len(lines) * line_h + 14), fill=(12, 15, 22, 232))
-        od.rectangle((0, base_y - 18, 12, base_y + len(lines) * line_h + 14), fill=(*theme["accent"], 255))
-        canvas.alpha_composite(ov)
-        d = ImageDraw.Draw(canvas)
-    elif style == "ink_box":
-        max_lw = max(tsize(d, " ".join(ln), f)[0] for ln in lines)
-        ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        od = ImageDraw.Draw(ov)
-        od.rounded_rectangle(((W - max_lw) // 2 - 26, base_y - 14, (W + max_lw) // 2 + 26, base_y + len(lines) * line_h + 6), radius=16, fill=(14, 15, 19, 232), outline=(*theme["hl"], 160), width=2)
+        od.rounded_rectangle((bx0, by0, bx1, by1), radius=14 if style == "dark_ink_bar" else 6, fill=(14, 15, 19, 235), outline=(*theme["hl"], 165), width=2)
         canvas.alpha_composite(ov)
         d = ImageDraw.Draw(canvas)
 
-    halo = (12, 14, 18, 240) if theme["mode"] == "dark" else (255, 255, 255, 245)
+    halo = (10, 12, 16, 240) if theme["mode"] == "dark" else (255, 255, 255, 245)
+
     for li, ln in enumerate(lines):
         lw, _ = tsize(d, " ".join(ln), f)
         cx = (W - lw) // 2
@@ -474,15 +474,14 @@ def draw_doc_captions(canvas: Image.Image, theme: dict[str, Any], caption_text: 
         for wi, word in enumerate(ln):
             is_act = (offsets[li] + wi) == active_in
             ww_w, wh_w = tsize(d, word, f)
-            if style == "yellow_marker":
+            if style == "yellow_tape":
                 if is_act:
-                    d.rounded_rectangle((cx - 8, cy - 2, cx + ww_w + 8, cy + wh_w + 8), radius=10, fill=(*theme["hl"], 255))
+                    d.rounded_rectangle((cx - 8, cy - 2, cx + ww_w + 8, cy + wh_w + 8), radius=8, fill=(*theme["hl"], 255))
                     d.text((cx, cy), word, font=f, fill=(18, 16, 14, 255))
                 else:
-                    d.text((cx, cy), word, font=f, fill=(*theme["ink"], 255), stroke_width=5, stroke_fill=halo)
-            elif style == "floating_clean":
+                    d.text((cx, cy), word, font=f, fill=(*theme["ink"], 255), stroke_width=4, stroke_fill=halo)
+            elif style == "minimal_halo":
                 col = theme["accent"] if is_act else theme["ink"]
-                d.text((cx, cy + 3), word, font=f, fill=(0, 0, 0, 52))
                 d.text((cx, cy), word, font=f, fill=(*col, 255), stroke_width=5, stroke_fill=halo)
             else:
                 col = theme["hl"] if is_act else (248, 250, 252)
@@ -491,306 +490,298 @@ def draw_doc_captions(canvas: Image.Image, theme: dict[str, Any], caption_text: 
             cx += ww
 
 # ---------------------------------------------------------------------------
-# 6 BRAND-NEW STRUCTURAL DOCUMENTARY ENGINES
+# 6 BRAND-NEW NON-BOX / VARIED-PLACEMENT DOCUMENTARY ENGINES
 # ---------------------------------------------------------------------------
 
-def render_suspect_dossier(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Split Entity / Subject Dossier: Left emblem/mugshot card + right structured intel + bottom flags."""
-    xs = theme.get("x_shift", 0)
-    ent = ease_out_back(prog(t, 0.0, 0.16))
-    y_off = int(lerp(44, 0, ent))
-    bx, by, bw, bh = 44 + xs // 2, 118 + y_off, W - 88, 840
-    draw_paper_card(canvas, theme, bx, by, bw, bh, radius=14)
+def render_split_dossier(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """Full-Bleed 50/50 Split — Bold top accent headline block + open-canvas numbered findings below."""
+    split_y = 518
+    top_p = ease_out_cubic(prog(t, 0.0, 0.16))
+    cur_h = int(split_y * top_p)
     d = ImageDraw.Draw(canvas)
+    if cur_h > 10:
+        d.rectangle((0, 0, W, cur_h), fill=(*theme["accent"], 255))
+        d.line([(0, cur_h), (W, cur_h)], fill=(*theme["hl"], 255), width=6)
 
-    # Top dossier strip
-    d.rectangle((bx + 2, by + 2, bx + bw - 2, by + 62), fill=(*theme["paper_sub"], 255))
-    d.line([(bx, by + 62), (bx + bw, by + 62)], fill=(*theme["border"], 255), width=2)
-    d.text((bx + 26, by + 20), _clean(data.get("header", "SUBJECT DOSSIER  //  PROFILE")).upper()[:36], font=get_font("mono", 17), fill=(*theme["accent"], 255))
+    fg_top = _btn_fg(theme["accent"])
+    kicker = _clean(data.get("kicker", "BREAKING DOSSIER")).upper()[:26]
+    d.text((50, 108), kicker, font=get_font("mono", 19), fill=(*fg_top, 220))
 
-    # Left mugshot / entity emblem box
-    mx, my, mw, mh = bx + 26, by + 88, 210, 250
-    d.rounded_rectangle((mx, my, mx + mw, my + mh), radius=10, fill=(*theme["paper_sub"], 255), outline=(*theme["accent"], 255), width=3)
-    # Minimal silhouette / monogram inside frame
-    d.ellipse((mx + 62, my + 42, mx + 148, my + 128), fill=(*theme["accent_soft"], 255), outline=(*theme["accent"], 255), width=3)
-    ini = _clean(data.get("initials") or data.get("subject", "ID"))[:2].upper()
-    iw, ih = tsize(d, ini, get_font("bold", 42))
-    d.text((mx + 105 - iw // 2, my + 85 - ih // 2 - 2), ini, font=get_font("bold", 42), fill=(*theme["accent"], 255))
-    d.rounded_rectangle((mx + 22, my + 162, mx + mw - 22, my + 218), radius=8, fill=(*theme["accent"], 255))
-    st_lbl, st_f = fit_text(d, data.get("status", "UNDER REVIEW"), "bold", 17, 13, mw - 54)
-    sw, sh = tsize(d, st_lbl, st_f)
-    d.text((mx + mw // 2 - sw // 2, my + 190 - sh // 2 - 1), st_lbl, font=st_f, fill=(*_btn_fg(theme["accent"]), 255))
-
-    # Right structured profile fields
-    rx = mx + mw + 24
-    rw = bw - mw - 76
-    subj, sf = fit_text(d, data.get("subject", "Primary Entity"), "serif", 32, 20, rw)
-    d.text((rx, my + 4), subj, font=sf, fill=(*theme["ink"], 255))
-    fields = data.get("fields") or [
-        {"k": "ROLE", "v": "Main Operator"},
-        {"k": "TIMELINE", "v": "2024 - 2027"},
-        {"k": "IMPACT", "v": "High Risk"},
-    ]
-    for i, fld in enumerate(fields[:3]):
-        fy = my + 62 + i * 64
-        d.text((rx, fy), _clean(fld.get("k", "")).upper()[:18], font=get_font("mono", 14), fill=(*theme["muted"], 255))
-        vv, vf = fit_text(d, fld.get("v", ""), "bold", 22, 16, rw)
-        d.text((rx, fy + 20), vv, font=vf, fill=(*theme["ink"], 255))
-
-    # Bottom red-flagged findings list
-    d.line([(bx + 26, by + 370), (bx + bw - 26, by + 370)], fill=(*theme["border"], 255), width=2)
-    d.text((bx + 26, by + 392), "KEY FINDINGS ON RECORD", font=get_font("mono", 17), fill=(*theme["accent"], 255))
-    flags = data.get("findings") or [
-        "Repeated discrepancies in official filings",
-        "Unverified public claims flagged by auditors",
-        "Multiple linked entities under scrutiny",
-    ]
-    for i, flg in enumerate(flags[:3]):
-        fp = ease_out_cubic(prog(t, 0.20 + i * 0.16, 0.38 + i * 0.16))
-        if fp <= 0.02:
+    hl = _clean(data.get("headline", "THE REAL STORY NOBODY REPORTED"))
+    hf = get_font("serif", 54, hl)
+    hlines = wrap_lines(d, hl, hf, W - 100, 3)
+    for i, ln in enumerate(hlines):
+        lp = ease_out_back(prog(t, 0.06 + i * 0.09, 0.24 + i * 0.09))
+        if lp <= 0.02:
             continue
-        fy = by + 434 + i * 118 + int(lerp(20, 0, fp))
-        d.rounded_rectangle((bx + 26, fy, bx + bw - 26, fy + 98), radius=10, fill=(*theme["paper_sub"], 255), outline=(*theme["border"], 255), width=2)
-        d.rounded_rectangle((bx + 26, fy, bx + 36, fy + 98), radius=4, fill=(*theme["accent"], 255))
-        flines = wrap_lines(d, flg, get_font("bold", 23), bw - 104, 2)
-        for li, fl in enumerate(flines):
-            d.text((bx + 54, fy + 20 + li * 30), fl, font=get_font("bold", 23, fl), fill=(*theme["ink"], 255))
+        d.text((50, 152 + i * 68 + int(lerp(24, 0, lp))), ln, font=hf, fill=(*fg_top, 255))
 
-    if t >= 0.72:
-        draw_stamp(canvas, str(data.get("stamp", "FLAGGED")), bx + bw - 154, by + 336, theme["accent"], prog(t, 0.72, 0.86), angle=-12.0)
+    sub = _clean(data.get("subline", ""))
+    if sub:
+        stxt, sf = fit_text(d, sub, "reg", 22, 16, W - 100)
+        d.text((50, split_y - 60), stxt, font=sf, fill=(*fg_top, 225))
+
+    # Bottom half: open canvas numbered evidence strips (zero box!)
+    points = data.get("points") or [
+        "First key document confirmed the hidden link",
+        "Official statements contradicted the raw data",
+        "Public impact was 4x larger than disclosed",
+    ]
+    for i, pt in enumerate(points[:3]):
+        pp = ease_out_cubic(prog(t, 0.22 + i * 0.14, 0.40 + i * 0.14))
+        if pp <= 0.02:
+            continue
+        py = split_y + 44 + i * 134 + int(lerp(24, 0, pp))
+        d.rounded_rectangle((50, py, 58, py + 84), radius=4, fill=(*theme["accent"], 255))
+        d.text((82, py - 2), f"FINDING 0{i+1}", font=get_font("mono", 17), fill=(*theme["accent"], 255))
+        plines = wrap_lines(d, pt, get_font("bold", 26), W - 132, 2)
+        for li, pl in enumerate(plines):
+            d.text((82, py + 26 + li * 34), pl, font=get_font("bold", 26, pl), fill=(*theme["ink"], 255))
 
 def render_bar_evidence(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Open-Board Forensic Bar Comparison (zero outer box) with animated rising evidence bars."""
+    """Open-Canvas Forensic Bar Comparison with yellow marker winner callout."""
     d = ImageDraw.Draw(canvas)
-    badge = _clean(data.get("badge", "DATA EXHIBIT")).upper()[:24]
+    badge = _clean(data.get("badge", "FORENSIC DATA")).upper()[:26]
     d.text((48, 108), badge, font=get_font("mono", 18), fill=(*theme["accent"], 255))
     title, tf = fit_text(d, data.get("title", "The Numbers Don't Lie"), "serif", 36, 22, W - 96)
-    d.text((48, 140), title, font=tf, fill=(*theme["ink"], 255))
+    d.text((48, 138), title, font=tf, fill=(*theme["ink"], 255))
 
-    bars = (data.get("bars") or [
-        {"label": "2023", "value": 24, "display": "24"},
-        {"label": "2024", "value": 46, "display": "46"},
-        {"label": "2025", "value": 68, "display": "68"},
-        {"label": "2026", "value": 95, "display": "95", "highlight": True},
-    ])[:4]
+    bars = data.get("bars") or [
+        {"label": "Claimed", "value": 20, "display": "20%"},
+        {"label": "Reported", "value": 45, "display": "45%"},
+        {"label": "Actual", "value": 92, "display": "92%", "highlight": True},
+    ]
+    bars = bars[:4]
     max_v = max((float(b.get("value", 1)) for b in bars), default=100.0) or 100.0
 
-    base_y, chart_h = 840, 520
-    d.line([(48, base_y), (W - 48, base_y)], fill=(*theme["ink"], 255), width=3)
+    base_y, chart_h = 842, 510
+    d.line([(48, base_y), (W - 48, base_y)], fill=(*theme["ink"], 220), width=3)
     for gi in range(1, 5):
         gy = base_y - int(chart_h * gi / 4)
         d.line([(48, gy), (W - 48, gy)], fill=(*theme["border"], 120), width=1)
 
     n = len(bars)
-    gap = 26
-    bar_w = min(142, (W - 96 - gap * (n - 1)) // max(1, n))
-    start_x = (W - (n * bar_w + (n - 1) * gap)) // 2
+    gap = 28
+    bw = min(148, (W - 96 - gap * (n - 1)) // max(1, n))
+    sx = (W - (n * bw + (n - 1) * gap)) // 2
 
     for i, b in enumerate(bars):
-        bp = ease_out_cubic(prog(t, 0.08 + i * 0.13, 0.56 + i * 0.10))
+        bp = ease_out_cubic(prog(t, 0.08 + i * 0.12, 0.54 + i * 0.10))
         val = float(b.get("value", 50))
         bh = max(18, int((val / max_v) * chart_h * bp))
-        bx = start_x + i * (bar_w + gap)
+        bx = sx + i * (bw + gap)
         by = base_y - bh
         is_hl = bool(b.get("highlight")) or (val == max_v)
-        fill_c = theme["accent"] if is_hl else theme["paper"]
-        bd_c = theme["accent"] if is_hl else theme["border"]
-        d.rounded_rectangle((bx, by, bx + bar_w, base_y), radius=10, fill=(*fill_c, 255), outline=(*bd_c, 255), width=3)
+        col = theme["accent"] if is_hl else theme["paper_sub"]
+        d.rounded_rectangle((bx, by, bx + bw, base_y), radius=10, fill=(*col, 255), outline=(*(theme["accent"] if is_hl else theme["border"]), 255), width=3)
 
         disp = _clean(b.get("display", f"{int(round(val))}"))
-        vtxt, vf = fit_text(d, disp, "bold", 30, 18, bar_w + 18)
+        vtxt, vf = fit_text(d, disp, "bold", 30, 18, bw + 16)
         vw, vh = tsize(d, vtxt, vf)
-        d.text((bx + (bar_w - vw) // 2, by - vh - 12), vtxt, font=vf, fill=(*(theme["accent"] if is_hl else theme["ink"]), 255))
+        if is_hl and bp > 0.6:
+            d.rectangle((bx + (bw - vw) // 2 - 6, by - vh - 16, bx + (bw + vw) // 2 + 6, by - 8), fill=(*theme["hl"], 230))
+            d.text((bx + (bw - vw) // 2, by - vh - 14), vtxt, font=vf, fill=(18, 16, 14, 255))
+        else:
+            d.text((bx + (bw - vw) // 2, by - vh - 14), vtxt, font=vf, fill=(*theme["ink"], 255))
 
-        ltxt, lf = fit_text(d, b.get("label", f"#{i+1}"), "bold" if is_hl else "mono", 20, 14, bar_w + 16)
+        ltxt, lf = fit_text(d, b.get("label", ""), "bold" if is_hl else "reg", 21, 14, bw + 18)
         lw, _ = tsize(d, ltxt, lf)
-        d.text((bx + (bar_w - lw) // 2, base_y + 18), ltxt, font=lf, fill=(*theme["ink"], 255))
+        d.text((bx + (bw - lw) // 2, base_y + 18), ltxt, font=lf, fill=(*theme["ink"], 255))
 
     foot = _clean(data.get("footnote", ""))
     if foot:
-        ft, ff = fit_text(d, foot, "mono", 19, 14, W - 96)
-        fw, _ = tsize(d, ft, ff)
-        d.text(((W - fw) // 2, 916), ft, font=ff, fill=(*theme["muted"], 255))
+        ftxt, ff = fit_text(d, foot, "mono", 18, 14, W - 96)
+        fw, _ = tsize(d, ftxt, ff)
+        d.text(((W - fw) // 2, 924), ftxt, font=ff, fill=(*theme["muted"], 255))
 
-def render_headline_stack(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Vox-Style Cascading Newspaper Headlines stacking onto the board with alternating angles."""
+def render_suspect_profile(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """Asymmetric 2-Column Entity/Subject Dossier (Left profile card + Right intel notes)."""
     d = ImageDraw.Draw(canvas)
-    title, tf = fit_text(d, data.get("title", "Headlines That Said It All"), "serif", 34, 22, W - 88)
-    tw, _ = tsize(d, title, tf)
-    d.text(((W - tw) // 2, 108), title, font=tf, fill=(*theme["ink"], 255))
+    d.text((44, 108), _clean(data.get("doc_tag", "SUBJECT DOSSIER")).upper()[:28], font=get_font("mono", 18), fill=(*theme["accent"], 255))
 
-    clips = (data.get("headlines") or [
-        {"outlet": "DAILY PRESS", "date": "JAN 2025", "headline": "Rapid rise sparks industry questions"},
-        {"outlet": "MARKET WATCH", "date": "AUG 2025", "headline": "Regulators flag irregular payouts"},
-        {"outlet": "TECH DESK", "date": "FEB 2026", "headline": "Full audit confirms massive shortfall"},
-    ])[:3]
-    angles = [-2.4, 2.1, -1.3]
-    y_slots = [184, 434, 686]
+    # Left Column: Subject Card (x=44, w=256)
+    p1 = ease_out_back(prog(t, 0.04, 0.22))
+    lx, ly, lw, lh = 44, 152 + int(lerp(40, 0, p1)), 256, 760
+    draw_paper_card(canvas, theme, lx, ly, lw, lh, border_col=theme["accent"])
+    d = ImageDraw.Draw(canvas)
+    # Initials monogram photo placeholder
+    d.rounded_rectangle((lx + 22, ly + 24, lx + lw - 22, ly + 216), radius=10, fill=(*theme["accent_soft"], 255), outline=(*theme["accent"], 255), width=2)
+    ini = _clean(data.get("initials", "ID"))[:3].upper()
+    ifont = get_font("serif", 74)
+    iw, ih = tsize(d, ini, ifont)
+    d.text((lx + lw // 2 - iw // 2, ly + 120 - ih // 2 - 4), ini, font=ifont, fill=(*theme["accent"], 255))
 
-    for i, cl in enumerate(clips):
-        cp = ease_out_back(prog(t, 0.06 + i * 0.24, 0.26 + i * 0.24))
-        if cp <= 0.02:
+    name_lines = wrap_lines(d, data.get("name", "Key Subject"), get_font("bold", 26), lw - 36, 2)
+    for i, ln in enumerate(name_lines):
+        d.text((lx + 20, ly + 238 + i * 34), ln, font=get_font("bold", 26, ln), fill=(*theme["ink"], 255))
+    role, rf = fit_text(d, data.get("role", "Primary Entity"), "mono", 16, 13, lw - 36)
+    d.text((lx + 20, ly + 314), role, font=rf, fill=(*theme["accent"], 255))
+
+    # Key-value metadata rows
+    meta = data.get("meta") or [
+        {"k": "STATUS", "v": "Under Review"},
+        {"k": "SCALE", "v": "Nationwide"},
+        {"k": "YEAR", "v": "2026"},
+    ]
+    for i, m in enumerate(meta[:4]):
+        my = ly + 372 + i * 86
+        d.line([(lx + 20, my), (lx + lw - 20, my)], fill=(*theme["border"], 200), width=1)
+        d.text((lx + 20, my + 12), _clean(m.get("k", "")).upper()[:14], font=get_font("mono", 14), fill=(*theme["muted"], 255))
+        mv, mvf = fit_text(d, m.get("v", ""), "bold", 21, 15, lw - 36)
+        d.text((lx + 20, my + 34), mv, font=mvf, fill=(*theme["ink"], 255))
+
+    # Right Column: 3 Staggered Evidence Notes (x=324, w=352)
+    notes = data.get("findings") or [
+        {"tag": "FACT 01", "text": "Connected to multiple shell entities"},
+        {"tag": "FACT 02", "text": "Key numbers changed after audit"},
+        {"tag": "FACT 03", "text": "Public record shows clear pattern"},
+    ]
+    for i, nt in enumerate(notes[:3]):
+        np = ease_out_back(prog(t, 0.16 + i * 0.18, 0.34 + i * 0.18))
+        if np <= 0.02:
             continue
-        cw, ch = 590, 212
-        slip = Image.new("RGBA", (cw + 36, ch + 36), (0, 0, 0, 0))
-        sd = ImageDraw.Draw(slip)
-        sd.rounded_rectangle((24, 28, cw + 20, ch + 20), radius=8, fill=(0, 0, 0, 66))
-        sd.rounded_rectangle((16, 18, cw + 12, ch + 12), radius=6, fill=(*theme["paper"], 255), outline=(*(theme["accent"] if i == len(clips) - 1 else theme["border"]), 255), width=3 if i == len(clips) - 1 else 2)
-        outlet = _clean(cl.get("outlet", "NEWS DESK")).upper()[:22]
-        dt = _clean(cl.get("date", "")).upper()[:12]
-        sd.text((38, 36), outlet, font=get_font("mono", 16), fill=(*theme["accent"], 255))
-        dw, _ = tsize(sd, dt, get_font("mono", 16))
-        sd.text((cw - 14 - dw, 36), dt, font=get_font("mono", 16), fill=(*theme["muted"], 255))
-        sd.line([(38, 64), (cw - 14, 64)], fill=(*theme["border"], 255), width=2)
+        rx, ry, rw, rh = 324 + int(lerp(42, 0, np)), 152 + i * 256, 352, 232
+        draw_paper_card(canvas, theme, rx, ry, rw, rh)
+        d = ImageDraw.Draw(canvas)
+        draw_pin(d, rx + rw - 32, ry + 14, theme["pin"])
+        d.text((rx + 22, ry + 24), _clean(nt.get("tag", f"NOTE 0{i+1}")).upper()[:18], font=get_font("mono", 16), fill=(*theme["accent"], 255))
+        nlines = wrap_lines(d, nt.get("text", ""), get_font("bold", 24), rw - 44, 4)
+        for li, nl in enumerate(nlines):
+            d.text((rx + 22, ry + 62 + li * 34), nl, font=get_font("bold", 24, nl), fill=(*theme["ink"], 255))
 
-        hl = _clean(cl.get("headline", ""))
-        hf = get_font("serif", 30, hl)
-        hlines = wrap_lines(sd, hl, hf, cw - 58, 2)
-        for li, ln in enumerate(hlines):
-            if li == 0 and i == len(clips) - 1:
-                draw_highlighted_line(slip, 38, 82 + li * 42, ln, hf, theme, prog(t, 0.72, 0.90))
-            else:
-                sd.text((38, 82 + li * 42), ln, font=hf, fill=(*theme["ink"], 255))
-        draw_pin(sd, cw // 2 + 14, 20, theme["pin"])
+    if t >= 0.72:
+        draw_stamp(canvas, str(data.get("stamp", "VERIFIED")), 172, 860, theme["accent"], prog(t, 0.72, 0.86), angle=-10.0)
 
-        rot = slip.rotate(angles[i % len(angles)], resample=Image.BICUBIC, expand=True)
-        px = (W - rot.width) // 2 + (-14 if i % 2 == 0 else 14)
-        py = y_slots[i] + int(lerp(60, 0, cp))
-        canvas.alpha_composite(rot, (px, py))
-
-def render_leak_chat_log(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Forensic Leaked Message Transcript with timestamps & yellow-highlighted smoking-gun line."""
+def render_leaked_chat(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """Intercepted / Leaked Message Transcript with highlighted smoking-gun message."""
     d = ImageDraw.Draw(canvas)
-    # Header bar
-    draw_paper_card(canvas, theme, 44, 110, W - 88, 84, radius=14, border_col=theme["accent"])
+    # Top intercepted header strip
+    draw_paper_card(canvas, theme, 44, 108, W - 88, 86, radius=14, border_col=theme["accent"])
     d = ImageDraw.Draw(canvas)
-    d.text((70, 128), _clean(data.get("header", "LEAKED TRANSCRIPT  //  EXHIBIT")).upper()[:34], font=get_font("mono", 17), fill=(*theme["accent"], 255))
-    sub, sf = fit_text(d, data.get("sub", "Verified Internal Messages"), "bold", 22, 16, W - 140)
-    d.text((70, 154), sub, font=sf, fill=(*theme["ink"], 255))
+    d.ellipse((68, 138, 86, 156), fill=(*theme["accent"], 255))
+    hdr, hf = fit_text(d, data.get("header", "INTERCEPTED TRANSCRIPT // LOG #14"), "mono", 19, 14, W - 180)
+    d.text((102, 136), hdr, font=hf, fill=(*theme["ink"], 255))
 
-    msgs = (data.get("messages") or [
-        {"side": "left", "sender": "INSIDER", "time": "02:11", "text": "Withdrawals are already delayed by 12 days."},
-        {"side": "right", "sender": "ADMIN", "time": "02:13", "text": "Keep pushing ads until Friday night."},
-        {"side": "left", "sender": "INSIDER", "time": "02:14", "text": "Users are noticing the fake dashboard."},
-        {"side": "right", "sender": "ADMIN", "time": "02:15", "text": "Switch off support chat before Monday.", "smoking_gun": True},
-    ])[:4]
+    msgs = data.get("messages") or [
+        {"side": "left", "sender": "INSIDER", "text": "Numbers are dropping fast, users are asking questions."},
+        {"side": "right", "sender": "EXEC", "text": "Just delay the withdrawals by 15 days and run new ads."},
+        {"side": "left", "sender": "INSIDER", "text": "What if the audit leaks to the press?"},
+        {"side": "right", "sender": "EXEC", "text": "Delete the old dashboard logs tonight.", "smoking_gun": True},
+    ]
     cur_y = 228
-    for i, m in enumerate(msgs):
-        mp = ease_out_back(prog(t, 0.06 + i * 0.19, 0.22 + i * 0.19))
+    for i, m in enumerate(msgs[:4]):
+        mp = ease_out_back(prog(t, 0.06 + i * 0.20, 0.22 + i * 0.20))
         if mp <= 0.02:
             continue
-        is_r = str(m.get("side", "left")).lower() == "right"
-        is_sg = bool(m.get("smoking_gun")) or (i == len(msgs) - 1)
+        is_right = str(m.get("side", "left")).lower() == "right"
+        is_gun = bool(m.get("smoking_gun")) or (i == min(4, len(msgs)) - 1)
+        sender = _clean(m.get("sender", "SOURCE")).upper()[:16]
         txt = _clean(m.get("text", ""))
-        bf = get_font("bold" if is_sg else "reg", 22, txt)
-        blines = wrap_lines(d, txt, bf, 456, 3)
-        bw = min(520, max((tsize(d, ln, bf)[0] for ln in blines), default=180) + 52)
+        bf = get_font("bold" if is_gun else "reg", 23, txt)
+        blines = wrap_lines(d, txt, bf, 468, 3)
+        bw = min(528, max(220, max((tsize(d, ln, bf)[0] for ln in blines), default=180) + 48))
         bh = len(blines) * 32 + 64
-        bx = (W - 44 - bw) if is_r else 44
+        bx = (W - 44 - bw) if is_right else 44
         by = cur_y + int(lerp(28, 0, mp))
-        draw_paper_card(canvas, theme, bx, by, bw, bh, radius=16, border_col=theme["accent"] if is_sg else theme["border"])
+        draw_paper_card(canvas, theme, bx, by, bw, bh, radius=18, border_col=theme["accent"] if is_gun else theme["border"])
         d = ImageDraw.Draw(canvas)
-        snd = _clean(m.get("sender", "SOURCE")).upper()[:14]
-        tm = _clean(m.get("time", "00:00"))[:10]
-        d.text((bx + 22, by + 14), f"{snd}  -  {tm}", font=get_font("mono", 15), fill=(*(theme["accent"] if is_sg else theme["muted"]), 255))
+        d.text((bx + 22, by + 16), sender, font=get_font("mono", 15), fill=(*(theme["accent"] if is_gun else theme["muted"]), 255))
         for li, ln in enumerate(blines):
-            if is_sg and li == 0:
-                draw_highlighted_line(canvas, bx + 22, by + 44 + li * 32, ln, bf, theme, prog(t, 0.72, 0.90))
+            ly = by + 44 + li * 32
+            if is_gun and li == 0:
+                draw_highlighted_line(canvas, bx + 22, ly, ln, bf, theme, ease_out_cubic(prog(t, 0.24 + i * 0.20, 0.40 + i * 0.20)))
                 d = ImageDraw.Draw(canvas)
             else:
-                d.text((bx + 22, by + 44 + li * 32), ln, font=bf, fill=(*theme["ink"], 255))
-        cur_y += bh + 22
+                d.text((bx + 22, ly), ln, font=bf, fill=(*theme["ink"], 255))
+        cur_y += bh + 24
 
-def render_bento_dossier(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Asymmetric 4-Tile Forensic Evidence Grid pinned across the board."""
+def render_evidence_grid(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """Asymmetric Corkboard 1+2+1 Evidence Grid (wide hero + 2 side-by-side + wide verdict)."""
     d = ImageDraw.Draw(canvas)
-    title, tf = fit_text(d, data.get("title", "Evidence Summary"), "serif", 34, 22, W - 92)
+    title, tf = fit_text(d, data.get("title", "Key Exhibits Overview"), "serif", 34, 22, W - 92)
     d.text((46, 108), title, font=tf, fill=(*theme["ink"], 255))
 
-    tiles = (data.get("tiles") or [
-        {"tag": "TOTAL IMPACT", "big": "4.2 Lakh", "sub": "Affected users nationwide"},
-        {"tag": "DURATION", "big": "90 Days", "sub": "Before collapse"},
-        {"tag": "RECOVERY", "big": "Under 8%", "sub": "Funds traced so far"},
-        {"tag": "CORE LESSON", "big": "Verify First", "sub": "Never trust guaranteed daily return apps"},
-    ])[:4]
-    layout = [
-        (46, 174, 628, 224, True),
-        (46, 420, 302, 260, False),
-        (372, 420, 302, 260, False),
-        (46, 702, 628, 214, False),
+    tiles = data.get("exhibits") or [
+        {"tag": "EXHIBIT A", "big": "Rs 1,200 Cr", "sub": "Total disputed transactions flagged"},
+        {"tag": "EXHIBIT B", "big": "4.2 Lakh", "sub": "Affected users"},
+        {"tag": "EXHIBIT C", "big": "90 Days", "sub": "Before shutdown"},
+        {"tag": "CONCLUSION", "big": "Zero Oversight", "sub": "No independent audit was ever published"},
     ]
-    for i, (bx, by, bw, bh, is_acc) in enumerate(layout[: len(tiles)]):
+    layout = [
+        (46, 168, 628, 224, True),
+        (46, 414, 302, 260, False),
+        (372, 414, 302, 260, False),
+        (46, 696, 628, 220, False),
+    ]
+    for i, (bx, by, bw, bh, is_hero) in enumerate(layout):
+        if i >= len(tiles):
+            break
         tp = ease_out_back(prog(t, 0.04 + i * 0.14, 0.24 + i * 0.14))
         if tp <= 0.02:
             continue
         item = tiles[i]
         y = by + int(lerp(36, 0, tp))
-        if is_acc:
-            d = ImageDraw.Draw(canvas)
-            d.rounded_rectangle((bx + 8, y + 12, bx + bw + 8, y + bh + 12), radius=14, fill=(0, 0, 0, 64))
-            d.rounded_rectangle((bx, y, bx + bw, y + bh), radius=14, fill=(*theme["accent"], 255))
-            fg1 = _btn_fg(theme["accent"])
-            fg2 = fg1
-        else:
-            draw_paper_card(canvas, theme, bx, y, bw, bh, radius=14)
-            fg1, fg2 = theme["ink"], theme["muted"]
+        draw_paper_card(canvas, theme, bx, y, bw, bh, border_col=theme["accent"] if is_hero else theme["border"])
         d = ImageDraw.Draw(canvas)
-        draw_pin(d, bx + bw - 26, y + 22, theme["hl"] if is_acc else theme["pin"])
-        d.text((bx + 24, y + 24), _clean(item.get("tag", f"EX 0{i+1}")).upper()[:20], font=get_font("mono", 16), fill=(*(fg2 if is_acc else theme["accent"]), 235))
+        draw_pin(d, bx + bw - 28, y + 12, theme["pin"])
+        d.text((bx + 24, y + 22), _clean(item.get("tag", f"EX {i+1}")).upper()[:18], font=get_font("mono", 16), fill=(*theme["accent"], 255))
         big, bf = fit_text(d, item.get("big", ""), "bold", 54 if bw > 400 else 44, 24, bw - 56)
-        d.text((bx + 24, y + 58), big, font=bf, fill=(*fg1, 255))
-        slines = wrap_lines(d, item.get("sub", ""), get_font("reg", 20), bw - 48, 2)
+        if is_hero:
+            draw_highlighted_line(canvas, bx + 24, y + 60, big, bf, theme, ease_out_cubic(prog(t, 0.18, 0.42)))
+            d = ImageDraw.Draw(canvas)
+        else:
+            d.text((bx + 24, y + 60), big, font=bf, fill=(*theme["ink"], 255))
+        slines = wrap_lines(d, item.get("sub", ""), get_font("reg", 21), bw - 48, 2)
         for li, sl in enumerate(slines):
-            d.text((bx + 24, y + bh - 76 + li * 26), sl, font=get_font("reg", 20, sl), fill=(*fg2, 230))
+            d.text((bx + 24, y + bh - 76 + li * 28), sl, font=get_font("reg", 21, sl), fill=(*theme["muted"], 255))
 
-def render_split_expose(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Full-Bleed 50/50 Investigative Split: Top solid accent hero + bottom numbered takeaways (zero boxes)."""
+def render_headline_stack(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """3 Cascading Tilted Newspaper Headlines slamming onto the board one after another."""
     d = ImageDraw.Draw(canvas)
-    split_y = 528
-    top_p = ease_out_cubic(prog(t, 0.0, 0.16))
-    cur_h = int(split_y * top_p)
-    if cur_h > 10:
-        d.rectangle((0, 0, W, cur_h), fill=(*theme["accent"], 255))
-    fg = _btn_fg(theme["accent"])
-    kicker = _clean(data.get("kicker", "EXPOSED  //  KEY SHIFT")).upper()[:26]
-    d.text((52, 118), kicker, font=get_font("mono", 19), fill=(*fg, 220))
+    kicker = _clean(data.get("kicker", "MEDIA TIMELINE")).upper()[:26]
+    d.text((48, 108), kicker, font=get_font("mono", 18), fill=(*theme["accent"], 255))
 
-    hl = _clean(data.get("headline", "The Real Story Nobody Covered"))
-    hf = get_font("serif", 54, hl)
-    hlines = wrap_lines(d, hl, hf, W - 104, 3)
-    for i, ln in enumerate(hlines):
-        lp = ease_out_back(prog(t, 0.06 + i * 0.09, 0.24 + i * 0.09))
-        if lp <= 0.02:
+    clips = data.get("headlines") or [
+        {"paper": "DAILY WIRE  -  JAN", "headline": "Startup Valued At Record High After Viral Launch"},
+        {"paper": "MARKET WATCH  -  MAY", "headline": "Users Report Sudden Freezes Across Major Cities"},
+        {"paper": "INVESTIGATION  -  DEC", "headline": "Audit Exposes Missing Funds & Shell Transfers"},
+    ]
+    tilt_sign = theme.get("tilt_dir", -1)
+    for i, cl in enumerate(clips[:3]):
+        cp = ease_out_back(prog(t, 0.06 + i * 0.24, 0.24 + i * 0.24))
+        if cp <= 0.02:
             continue
-        d.text((52, 168 + i * 68 + int(lerp(28, 0, lp))), ln, font=hf, fill=(*fg, 255))
+        cw, ch = 590, 224
+        card = Image.new("RGBA", (cw + 40, ch + 40), (0, 0, 0, 0))
+        cd = ImageDraw.Draw(card)
+        cd.rounded_rectangle((26, 30, cw + 20, ch + 20), radius=8, fill=(0, 0, 0, 72))
+        cd.rounded_rectangle((18, 20, cw + 12, ch + 12), radius=6, fill=(*theme["paper"], 255), outline=(*(theme["accent"] if i == 2 else theme["border"]), 255), width=3 if i == 2 else 2)
+        cd.text((42, 42), _clean(cl.get("paper", f"REPORT 0{i+1}")).upper()[:34], font=get_font("mono", 16), fill=(*theme["accent"], 255))
+        cd.line([(42, 68), (cw - 14, 68)], fill=(*theme["border"], 255), width=2)
+        hlines = wrap_lines(cd, cl.get("headline", ""), get_font("serif", 32), cw - 68, 3)
+        for li, ln in enumerate(hlines):
+            ly = 86 + li * 42
+            if i == 2 and li == 0:
+                draw_highlighted_line(card, 42, ly, ln, get_font("serif", 32, ln), theme, ease_out_cubic(prog(t, 0.68, 0.88)))
+                cd = ImageDraw.Draw(card)
+            else:
+                cd.text((42, ly), ln, font=get_font("serif", 32, ln), fill=(*theme["ink"], 255))
+        draw_pin(cd, cw // 2 + 15, 22, theme["pin"])
 
-    sub = _clean(data.get("subline", ""))
-    if sub:
-        st, sf = fit_text(d, sub, "reg", 22, 16, W - 104)
-        d.text((52, split_y - 64), st, font=sf, fill=(*fg, 225))
+        ang = tilt_sign * (2.6 if i % 2 == 0 else -2.4)
+        rot = card.rotate(ang, resample=Image.BICUBIC, expand=True)
+        px = (W - rot.width) // 2 + (14 if i % 2 else -14)
+        py = 160 + i * 252 + int(lerp(60, 0, cp))
+        canvas.alpha_composite(rot, (px, py))
 
-    points = (data.get("points") or [
-        "Every record pointed to the same hidden pattern",
-        "Official disclaimers contradicted public promises",
-        "Early warning signs were visible months ago",
-    ])[:3]
-    for i, pt in enumerate(points):
-        pp = ease_out_cubic(prog(t, 0.22 + i * 0.14, 0.40 + i * 0.14))
-        if pp <= 0.02:
-            continue
-        py = split_y + 48 + i * 134 + int(lerp(26, 0, pp))
-        d.rounded_rectangle((52, py, 60, py + 82), radius=4, fill=(*theme["accent"], 255))
-        d.text((84, py - 2), f"POINT 0{i+1}", font=get_font("mono", 16), fill=(*theme["accent"], 255))
-        plines = wrap_lines(d, pt, get_font("bold", 25), W - 136, 2)
-        for li, pl in enumerate(plines):
-            d.text((84, py + 24 + li * 34), pl, font=get_font("bold", 25, pl), fill=(*theme["ink"], 255))
+    if t >= 0.76:
+        draw_stamp(canvas, str(data.get("stamp", "CONFIRMED")), W - 180, 880, theme["accent"], prog(t, 0.76, 0.90), angle=-10.0)
 
 # ---------------------------------------------------------------------------
-# ORIGINAL 8 DOCUMENTARY ENGINES (Upgraded with Placement Variance + All 4 Fixes)
+# 8 ORIGINAL DOCUMENTARY ENGINES (Upgraded with all 4 polish fixes + placement!)
 # ---------------------------------------------------------------------------
 
 def render_evidence_cutout(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Tilted newspaper clipping + clean clipped highlighter + tight-fit red circle + stamp."""
     cw, ch = 610, 620
     card = Image.new("RGBA", (cw + 40, ch + 40), (0, 0, 0, 0))
     cd = ImageDraw.Draw(card)
@@ -815,36 +806,34 @@ def render_evidence_cutout(canvas: Image.Image, theme: dict[str, Any], data: dic
     for i, ln in enumerate(blines):
         cd.text((48, 250 + i * 38), ln, font=bf, fill=(*theme["muted"], 255))
 
+    # FIX #1: Dynamic tight oval around key_figure based on exact rendered text width!
     key_fig = _clean(data.get("key_figure", "Rs 1,200 Cr"))[:22]
     key_lbl = _clean(data.get("key_label", "UNACCOUNTED IMPACT"))[:30]
     cd.rounded_rectangle((46, 426, cw - 20, 548), radius=10, fill=(*theme["paper_sub"], 255), outline=(*theme["border"], 255), width=2)
-    cd.text((70, 444), key_lbl.upper(), font=get_font("mono", 16), fill=(*theme["muted"], 255))
-    kf_txt, kf_f = fit_text(cd, key_fig, "bold", 42, 24, cw - 120)
-    kf_w, kf_h = tsize(cd, kf_txt, kf_f)
-    cd.text((72, 476), kf_txt, font=kf_f, fill=(*theme["accent"], 255))
+    cd.text((68, 442), key_lbl.upper(), font=get_font("mono", 16), fill=(*theme["muted"], 255))
+    kf_txt, kf_f = fit_text(cd, key_fig, "bold", 42, 24, cw - 126)
+    kfw, kfh = tsize(cd, kf_txt, kf_f)
+    cd.text((78, 474), kf_txt, font=kf_f, fill=(*theme["accent"], 255))
 
-    # Tight dynamic oval around exact figure width (Fix #1!)
     cir_p = prog(t, 0.46, 0.68)
     if cir_p > 0.02:
-        ox0 = 54
-        oy0 = 466
-        ox1 = max(ox0 + 82, 72 + kf_w + 22)
-        oy1 = max(oy0 + 58, 476 + kf_h + 16)
-        cd.arc((ox0, oy0, ox1, oy1), start=0, end=int(360 * cir_p), fill=(*theme["accent"], 255), width=5)
+        pad_x = max(18, int(kfw * 0.18))
+        oval_x0 = max(56, 78 - pad_x)
+        oval_x1 = min(cw - 32, 78 + kfw + pad_x)
+        cd.arc((oval_x0, 466, oval_x1, 474 + kfh + 14), start=0, end=int(360 * cir_p), fill=(*theme["accent"], 255), width=5)
 
     draw_pin(cd, cw // 2 + 15, 22, theme["pin"])
 
     ent = ease_out_cubic(prog(t, 0.0, 0.20))
-    tilt = float(theme.get("card_tilt", -1.6))
-    rot = card.rotate(lerp(tilt * 2.2, tilt, ent), resample=Image.BICUBIC, expand=True)
-    px = (W - rot.width) // 2 + int(theme.get("x_shift", 0))
-    canvas.alpha_composite(rot, (px, 132 + int(lerp(56, 0, ent))))
+    tsign = theme.get("tilt_dir", -1)
+    rot = card.rotate(tsign * lerp(4.0, 1.5, ent), resample=Image.BICUBIC, expand=True)
+    canvas.alpha_composite(rot, ((W - rot.width) // 2, 132 + int(lerp(56, 0, ent))))
 
     note = _clean(data.get("note", ""))
     if note and t >= 0.40:
         np = ease_out_back(prog(t, 0.40, 0.56))
         ny = 824 + int(lerp(40, 0, np))
-        draw_paper_card(canvas, theme, 52, ny, W - 104, 152, radius=12, border_col=theme["accent"])
+        draw_paper_card(canvas, theme, 52, ny, W - 104, 152, border_col=theme["accent"])
         d = ImageDraw.Draw(canvas)
         d.text((78, ny + 22), "INVESTIGATOR NOTE", font=get_font("mono", 16), fill=(*theme["accent"], 255))
         nlines = wrap_lines(d, note, get_font("bold", 24), W - 156, 2)
@@ -858,9 +847,9 @@ def render_evidence_cutout(canvas: Image.Image, theme: dict[str, Any], data: dic
 def render_redaction_reveal(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     enter = ease_out_back(prog(t, 0.0, 0.16))
     y_off = int(lerp(48, 0, enter))
-    xs = int(theme.get("x_shift", 0)) // 2
-    cx, cy, cw, ch = 46 + xs, 126 + y_off, W - 92, 828
-    draw_paper_card(canvas, theme, cx, cy, cw, ch, radius=10)
+    cw = W - 92
+    cx, cy, ch = _place_x(theme, cw), 126 + y_off, 828
+    draw_paper_card(canvas, theme, cx, cy, cw, ch)
     d = ImageDraw.Draw(canvas)
 
     d.rectangle((cx + 2, cy + 2, cx + cw - 2, cy + 72), fill=(*theme["paper_sub"], 255))
@@ -898,11 +887,11 @@ def render_redaction_reveal(canvas: Image.Image, theme: dict[str, Any], data: di
         draw_stamp(canvas, str(data.get("stamp", "DECLASSIFIED")), cx + cw - 170, cy + ch - 70, theme["accent"], prog(t, 0.78, 0.92), angle=-8.0)
 
 def render_connection_web(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Corkboard pinned cards with red string routed BOTTOM-to-TOP so it NEVER crosses text (Fix #2!)."""
+    """FIX #2: String connects BOTTOM edge of card i -> TOP pin of card i+1 (never crosses card text!)."""
     d = ImageDraw.Draw(canvas)
     title, tf = fit_text(d, data.get("title", "Connecting The Dots"), "serif", 36, 24, W - 88)
     tw, _ = tsize(d, title, tf)
-    d.text(((W - tw) // 2, 108), title, font=tf, fill=(*theme["ink"], 255))
+    d.text(((W - tw) // 2, 104), title, font=tf, fill=(*theme["ink"], 255))
 
     nodes = (data.get("nodes") or [
         {"tag": "SOURCE", "title": "Viral Promise", "detail": "Claims 10X overnight results", "link": "LEADS TO"},
@@ -910,45 +899,45 @@ def render_connection_web(canvas: Image.Image, theme: dict[str, Any], data: dict
         {"tag": "IMPACT", "title": "Real Loser", "detail": "Everyday users lose money", "link": ""},
     ])[:3]
 
-    # Alternate layout direction based on theme placement
-    flip = theme.get("placement") in ("right_offset", "tilted_collage")
+    # Flip horizontal stagger based on theme placement for visual variety
+    flip = theme.get("placement") == "right_heavy"
     boxes = [
-        (206 if flip else 54, 178, 460, 188),
-        (54 if flip else 206, 456, 460, 188),
-        (74, 738, 572, 198),
+        (206 if flip else 54, 174, 460, 184),
+        (54 if flip else 206, 444, 460, 184),
+        (90, 718, 540, 194),
     ]
+    top_pins = [(bx + bw // 2, by + 10) for (bx, by, bw, bh) in boxes]
+    bot_anchors = [(bx + bw // 2, by + bh - 4) for (bx, by, bw, bh) in boxes]
 
+    # Draw cards first
     for i, (bx, by, bw, bh) in enumerate(boxes[: len(nodes)]):
         np = ease_out_back(prog(t, 0.05 + i * 0.22, 0.22 + i * 0.22))
         if np <= 0.02:
             continue
         nd = nodes[i]
-        ny = by + int(lerp(36, 0, np))
-        draw_paper_card(canvas, theme, bx, ny, bw, bh, radius=10, border_col=theme["accent"] if i == len(nodes) - 1 else theme["border"])
+        ny = by + int(lerp(34, 0, np))
+        draw_paper_card(canvas, theme, bx, ny, bw, bh, border_col=theme["accent"] if i == len(nodes) - 1 else theme["border"])
         d = ImageDraw.Draw(canvas)
         d.text((bx + 24, ny + 26), _clean(nd.get("tag", f"NODE {i+1}")).upper()[:18], font=get_font("mono", 16), fill=(*theme["accent"], 255))
-        nt, ntf = fit_text(d, nd.get("title", ""), "bold", 27, 19, bw - 48)
+        nt, ntf = fit_text(d, nd.get("title", ""), "bold", 27, 18, bw - 48)
         d.text((bx + 24, ny + 54), nt, font=ntf, fill=(*theme["ink"], 255))
         dlines = wrap_lines(d, nd.get("detail", ""), get_font("reg", 20), bw - 48, 2)
         for li, dl in enumerate(dlines):
             d.text((bx + 24, ny + 96 + li * 28), dl, font=get_font("reg", 20, dl), fill=(*theme["muted"], 255))
-        draw_pin(d, bx + bw // 2, ny + 8, theme["pin"])
+        draw_pin(d, top_pins[i][0], ny + 10, theme["pin"])
 
-    # String connects BOTTOM anchor of card i to TOP pin of card i+1 -> zero text overlap!
+    # Draw taut red string cleanly in the vertical gap between cards (zero text crossing!)
     d = ImageDraw.Draw(canvas)
     for i in range(len(nodes) - 1):
         sp = ease_out_cubic(prog(t, 0.20 + i * 0.24, 0.40 + i * 0.24))
         if sp <= 0.02:
             continue
-        bx1, by1, bw1, bh1 = boxes[i]
-        bx2, by2, bw2, _ = boxes[i + 1]
-        p1 = (bx1 + bw1 // 2, by1 + bh1 - 4)
-        p2 = (bx2 + bw2 // 2, by2 + 8)
+        p1, p2 = bot_anchors[i], top_pins[i + 1]
         ex, ey = lerp(p1[0], p2[0], sp), lerp(p1[1], p2[1], sp)
-        d.line([(p1[0] + 2, p1[1] + 4), (ex + 2, ey + 4)], fill=(0, 0, 0, 85), width=6)
+        d.line([(p1[0] + 3, p1[1] + 4), (ex + 3, ey + 4)], fill=(0, 0, 0, 80), width=6)
         d.line([p1, (ex, ey)], fill=(*theme["string"], 255), width=5)
         draw_pin(d, p1[0], p1[1], theme["pin"])
-        if sp > 0.9:
+        if sp > 0.85:
             draw_pin(d, p2[0], p2[1], theme["pin"])
             lbl = _clean(nodes[i].get("link", "")).upper()[:16]
             if lbl:
@@ -964,23 +953,23 @@ def render_money_trail(canvas: Image.Image, theme: dict[str, Any], data: dict[st
     title, tf = fit_text(d, data.get("title", "Where The Money Actually Went"), "serif", 34, 22, W - 96)
     d.text((48, 138), title, font=tf, fill=(*theme["ink"], 255))
 
-    draw_paper_card(canvas, theme, 48, 206, W - 96, 152, radius=14, border_col=theme["accent"])
+    draw_paper_card(canvas, theme, 48, 206, W - 96, 152, border_col=theme["accent"])
     d = ImageDraw.Draw(canvas)
     d.text((76, 226), _clean(data.get("total_label", "TOTAL FLOW TRACKED")).upper()[:30], font=get_font("mono", 17), fill=(*theme["muted"], 255))
     tt, ttf = fit_text(d, data.get("total_value", "Rs 450 Crore"), "bold", 54, 30, W - 156)
-    draw_highlighted_line(canvas, 78, 266, tt, ttf, theme, ease_out_cubic(prog(t, 0.08, 0.34)))
+    draw_highlighted_line(canvas, 78, 264, tt, ttf, theme, ease_out_cubic(prog(t, 0.08, 0.34)))
 
-    hops = (data.get("hops") or [
+    hops = data.get("hops") or [
         {"stage": "01  COLLECTION", "actor": "Public / Users", "amount": "100% Inflow"},
         {"stage": "02  MIDDLEMEN", "actor": "Shell Agencies", "amount": "38% Skimmed"},
         {"stage": "03  FINAL STOP", "actor": "Offshore Accounts", "amount": "62% Siphoned"},
-    ])[:3]
-    for i, hop in enumerate(hops):
+    ]
+    for i, hop in enumerate(hops[:3]):
         hp_in = ease_out_back(prog(t, 0.20 + i * 0.20, 0.38 + i * 0.20))
         if hp_in <= 0.02:
             continue
         hy = 406 + i * 184 + int(lerp(36, 0, hp_in))
-        draw_paper_card(canvas, theme, 48, hy, W - 96, 134, radius=12)
+        draw_paper_card(canvas, theme, 48, hy, W - 96, 134)
         d = ImageDraw.Draw(canvas)
         d.text((74, hy + 20), _clean(hop.get("stage", f"STAGE 0{i+1}")).upper()[:24], font=get_font("mono", 16), fill=(*theme["accent"], 255))
         act, af = fit_text(d, hop.get("actor", ""), "bold", 28, 19, 360)
@@ -989,7 +978,8 @@ def render_money_trail(canvas: Image.Image, theme: dict[str, Any], data: dict[st
         aw, _ = tsize(d, amt, amf)
         d.rounded_rectangle((W - 76 - aw - 24, hy + 44, W - 76, hy + 94), radius=10, fill=(*theme["accent_soft"], 255))
         d.text((W - 76 - aw - 12, hy + 54), amt, font=amf, fill=(*theme["accent"], 255))
-        if i < len(hops) - 1:
+
+        if i < min(3, len(hops)) - 1:
             d.line([(W // 2, hy + 138), (W // 2, hy + 178)], fill=(*theme["accent"], 255), width=4)
             d.polygon([(W // 2 - 10, hy + 168), (W // 2 + 10, hy + 168), (W // 2, hy + 182)], fill=(*theme["accent"], 255))
 
@@ -1024,7 +1014,7 @@ def render_chronicle_timeline(canvas: Image.Image, theme: dict[str, Any], data: 
         d.text((spine_x - dw // 2, cy - dh // 2 - 1), dt, font=df, fill=(*_btn_fg(theme["accent"]), 255))
 
         cx, cw, ch = 186 + int(lerp(36, 0, ep)), W - 230, 144
-        draw_paper_card(canvas, theme, cx, cy - ch // 2, cw, ch, radius=10)
+        draw_paper_card(canvas, theme, cx, cy - ch // 2, cw, ch)
         d = ImageDraw.Draw(canvas)
         et, etf = fit_text(d, ev.get("title", ""), "bold", 26, 18, cw - 40)
         d.text((cx + 22, cy - ch // 2 + 22), et, font=etf, fill=(*theme["ink"], 255))
@@ -1035,8 +1025,9 @@ def render_chronicle_timeline(canvas: Image.Image, theme: dict[str, Any], data: 
 def render_quote_dossier(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     enter = ease_out_back(prog(t, 0.0, 0.16))
     y_off = int(lerp(44, 0, enter))
-    cx, cy, cw, ch = 46, 152 + y_off, W - 92, 744
-    draw_paper_card(canvas, theme, cx, cy, cw, ch, radius=14)
+    cw = W - 92
+    cx, cy, ch = _place_x(theme, cw), 152 + y_off, 744
+    draw_paper_card(canvas, theme, cx, cy, cw, ch)
     d = ImageDraw.Draw(canvas)
 
     draw_pin(d, cx + cw // 2, cy + 12, theme["pin"])
@@ -1053,10 +1044,10 @@ def render_quote_dossier(canvas: Image.Image, theme: dict[str, Any], data: dict[
         ly = cy + 206 + i * 58 + int(lerp(18, 0, lp))
         if i in (0, 1):
             draw_highlighted_line(canvas, cx + 40, ly, ln, qf, theme, ease_out_cubic(prog(t, 0.26 + i * 0.16, 0.48 + i * 0.16)))
+            d = ImageDraw.Draw(canvas)
         else:
-            ImageDraw.Draw(canvas).text((cx + 40, ly), ln, font=qf, fill=(*theme["ink"], 255))
+            d.text((cx + 40, ly), ln, font=qf, fill=(*theme["ink"], 255))
 
-    d = ImageDraw.Draw(canvas)
     d.line([(cx + 38, cy + ch - 134), (cx + cw - 38, cy + ch - 134)], fill=(*theme["border"], 255), width=2)
     who, wf = fit_text(d, data.get("attribution", "- Official Audit Filing"), "bold", 24, 17, cw - 76)
     ctx, cf = fit_text(d, data.get("context", "Verified Public Record"), "mono", 18, 14, cw - 76)
@@ -1071,9 +1062,9 @@ def render_verdict_split(canvas: Image.Image, theme: dict[str, Any], data: dict[
 
     p1 = ease_out_back(prog(t, 0.04, 0.20))
     cy1 = 178 + int(lerp(36, 0, p1))
-    draw_paper_card(canvas, theme, 48, cy1, W - 96, 332, radius=14, border_col=theme["accent"])
+    draw_paper_card(canvas, theme, 48, cy1, W - 96, 332, border_col=theme["accent"])
     d = ImageDraw.Draw(canvas)
-    d.rounded_rectangle((74, cy1 + 24, 282, cy1 + 60), radius=8, fill=(*theme["accent_soft"], 255))
+    d.rounded_rectangle((74, cy1 + 24, 294, cy1 + 60), radius=8, fill=(*theme["accent_soft"], 255))
     d.text((90, cy1 + 32), _clean(data.get("claim_badge", "WHAT THEY CLAIMED")).upper()[:20], font=get_font("bold", 16), fill=(*theme["accent"], 255))
 
     claim_txt = _clean(data.get("claim", "100% safe, zero risk and instant payouts for every single member."))
@@ -1093,17 +1084,17 @@ def render_verdict_split(canvas: Image.Image, theme: dict[str, Any], data: dict[
     p2 = ease_out_back(prog(t, 0.38, 0.54))
     if p2 > 0.02:
         cy2 = 546 + int(lerp(42, 0, p2))
-        draw_paper_card(canvas, theme, 48, cy2, W - 96, 376, radius=14, border_col=theme["good"])
+        draw_paper_card(canvas, theme, 48, cy2, W - 96, 376, border_col=theme["good"])
         d = ImageDraw.Draw(canvas)
         d.rounded_rectangle((74, cy2 + 24, 304, cy2 + 60), radius=8, fill=(*theme["good_soft"], 255))
         d.text((90, cy2 + 32), _clean(data.get("proof_badge", "WHAT PROOF SHOWS")).upper()[:20], font=get_font("bold", 16), fill=(*theme["good"], 255))
 
-        proofs = (data.get("proof_points") or [
+        proofs = data.get("proof_points") or [
             "Terms had a hidden lock-in clause",
             "Over 70% users never got full refunds",
             "Real numbers were 5x lower than ads",
-        ])[:3]
-        for i, pt in enumerate(proofs):
+        ]
+        for i, pt in enumerate(proofs[:3]):
             pp = ease_out_cubic(prog(t, 0.50 + i * 0.10, 0.64 + i * 0.10))
             if pp <= 0.02:
                 continue
@@ -1118,8 +1109,9 @@ def render_verdict_split(canvas: Image.Image, theme: dict[str, Any], data: dict[
 def render_case_verdict_cta(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     enter = ease_out_back(prog(t, 0.0, 0.16))
     y_off = int(lerp(46, 0, enter))
-    cx, cy, cw, ch = 48, 152 + y_off, W - 96, 754
-    draw_paper_card(canvas, theme, cx, cy, cw, ch, radius=16, border_col=theme["accent"])
+    cw = W - 96
+    cx, cy, ch = _place_x(theme, cw), 152 + y_off, 754
+    draw_paper_card(canvas, theme, cx, cy, cw, ch, border_col=theme["accent"])
     d = ImageDraw.Draw(canvas)
 
     draw_pin(d, cx + cw // 2, cy + 12, theme["pin"])
@@ -1133,10 +1125,10 @@ def render_case_verdict_cta(canvas: Image.Image, theme: dict[str, Any], data: di
         ly = cy + 114 + i * 56
         if i == 0:
             draw_highlighted_line(canvas, cx + 36, ly, ln, vf, theme, ease_out_cubic(prog(t, 0.14, 0.36)))
+            d = ImageDraw.Draw(canvas)
         else:
-            ImageDraw.Draw(canvas).text((cx + 36, ly), ln, font=vf, fill=(*theme["ink"], 255))
+            d.text((cx + 36, ly), ln, font=vf, fill=(*theme["ink"], 255))
 
-    d = ImageDraw.Draw(canvas)
     by = cy + 460
     d.rounded_rectangle((cx + 34, by, cx + cw - 34, by + 236), radius=14, fill=(*theme["paper_sub"], 255), outline=(*theme["border"], 255), width=2)
     handle, hf = fit_text(d, data.get("handle", "@TechWadh"), "bold", 30, 20, cw - 140)
@@ -1154,14 +1146,6 @@ def render_case_verdict_cta(canvas: Image.Image, theme: dict[str, Any], data: di
         draw_stamp(canvas, str(data.get("stamp", "CASE CLOSED")), cx + cw - 170, cy + 390, theme["accent"], prog(t, 0.42, 0.58), angle=-11.0)
 
 DOC_RENDERERS = {
-    # 6 New Structural Documentary Engines
-    "suspect_dossier": render_suspect_dossier,
-    "bar_evidence": render_bar_evidence,
-    "headline_stack": render_headline_stack,
-    "leak_chat_log": render_leak_chat_log,
-    "bento_dossier": render_bento_dossier,
-    "split_expose": render_split_expose,
-    # 8 Core Documentary Engines
     "evidence_cutout": render_evidence_cutout,
     "redaction_reveal": render_redaction_reveal,
     "connection_web": render_connection_web,
@@ -1170,15 +1154,16 @@ DOC_RENDERERS = {
     "quote_dossier": render_quote_dossier,
     "verdict_split": render_verdict_split,
     "case_verdict_cta": render_case_verdict_cta,
+    # 6 New Structural Engines
+    "split_dossier": render_split_dossier,
+    "bar_evidence": render_bar_evidence,
+    "suspect_profile": render_suspect_profile,
+    "leaked_chat": render_leaked_chat,
+    "evidence_grid": render_evidence_grid,
+    "headline_stack": render_headline_stack,
 }
 
 DOC_SFX_EVENTS = {
-    "suspect_dossier": [(0.22, "pin"), (0.38, "pin"), (0.72, "stamp")],
-    "bar_evidence": [(0.12, "pin"), (0.32, "pin"), (0.52, "marker")],
-    "headline_stack": [(0.08, "paper"), (0.32, "paper"), (0.56, "paper"), (0.74, "marker")],
-    "leak_chat_log": [(0.08, "pin"), (0.27, "pin"), (0.46, "pin"), (0.65, "marker")],
-    "bento_dossier": [(0.06, "pin"), (0.22, "pin"), (0.38, "pin"), (0.54, "pin")],
-    "split_expose": [(0.06, "stamp"), (0.26, "pin"), (0.42, "pin")],
     "evidence_cutout": [(0.14, "marker"), (0.66, "stamp")],
     "redaction_reveal": [(0.18, "paper"), (0.40, "paper"), (0.62, "paper"), (0.78, "stamp")],
     "connection_web": [(0.08, "pin"), (0.30, "pin"), (0.52, "pin")],
@@ -1187,31 +1172,40 @@ DOC_SFX_EVENTS = {
     "quote_dossier": [(0.28, "marker")],
     "verdict_split": [(0.36, "marker"), (0.44, "stamp")],
     "case_verdict_cta": [(0.16, "marker"), (0.42, "stamp")],
+    "split_dossier": [(0.08, "paper"), (0.26, "pin"), (0.40, "pin"), (0.54, "pin")],
+    "bar_evidence": [(0.14, "pin"), (0.30, "pin"), (0.46, "marker")],
+    "suspect_profile": [(0.18, "pin"), (0.36, "pin"), (0.54, "pin"), (0.72, "stamp")],
+    "leaked_chat": [(0.08, "pin"), (0.28, "pin"), (0.48, "pin"), (0.72, "marker")],
+    "evidence_grid": [(0.08, "pin"), (0.22, "pin"), (0.36, "pin"), (0.50, "pin")],
+    "headline_stack": [(0.08, "paper"), (0.32, "paper"), (0.56, "paper"), (0.76, "stamp")],
 }
 
 # ---------------------------------------------------------------------------
-# 5 Multi-Style Documentary Transitions
+# 5 Documentary Transitions
 # ---------------------------------------------------------------------------
 
 def apply_doc_transition(prev_img: Image.Image, curr_img: Image.Image, p: float, kind: str) -> Image.Image:
     p = ease_out_cubic(clamp(p))
-    if kind == "hard_cut":
-        return curr_img
     if kind == "crossfade":
         return Image.blend(prev_img, curr_img, p)
-    if kind == "dossier_flip_up":
+    if kind == "slide_up":
         out = Image.new("RGBA", (W, H))
         dy = int(H * p)
         out.paste(prev_img, (0, -dy))
         out.paste(curr_img, (0, H - dy))
         return out
-    if kind == "zoom_focus":
-        sc = lerp(1.08, 1.0, p)
-        nw, nh = int(W * sc), int(H * sc)
+    if kind == "zoom_punch":
+        scale = lerp(1.07, 1.0, p)
+        nw, nh = int(W * scale), int(H * scale)
         z = curr_img.resize((nw, nh), Image.BILINEAR)
         crop = z.crop(((nw - W) // 2, (nh - H) // 2, (nw + W) // 2, (nh + H) // 2))
         return Image.blend(prev_img, crop, p)
-    # Default: paper_slide_left
+    if kind == "paper_swap":
+        out = prev_img.copy()
+        dx = int(W * (1.0 - p))
+        out.paste(curr_img, (dx, int(lerp(60, 0, p))))
+        return out
+    # Default: slide_left
     out = Image.new("RGBA", (W, H))
     dx = int(W * p)
     out.paste(prev_img, (-dx, 0))
@@ -1267,8 +1261,8 @@ def synthesize_doc_sfx(out_wav: Path, total_dur: float, events: list[tuple[float
                 idx = st + i
                 if 0 <= idx < n:
                     t = i / sr
-                    val = 0.24 * math.exp(-t * 110.0) * math.sin(2 * math.pi * 820 * t)
-                    buf[idx] = max(-0.95, min(0.95, buf[idx] + val))
+                    env = math.exp(-t * 110.0)
+                    buf[idx] = max(-0.95, min(0.95, buf[idx] + 0.24 * env * math.sin(2 * math.pi * 820 * t)))
 
     with wave.open(str(out_wav), "wb") as wf:
         wf.setnchannels(1)
@@ -1347,13 +1341,14 @@ def render_project(
     out_mp4 = Path(out_mp4).resolve()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     handle = str(spec.get("handle", "")).strip()
+    category = str(spec.get("category", "")).strip()
     case_id = str(spec.get("case_id", "")).strip() or f"{abs(hash(spec.get('title', 'DOC'))) % 900 + 100}"
 
     theme = doc_themes.pick_doc_theme(
-        family=str(spec.get("doc_family", "")),
-        explicit=spec.get("doc_theme"),
-        recent=recent_themes,
-        seed=f"{spec.get('title', '')} {scenes[0].get('caption', '')}",
+        world=str(spec.get("doc_world") or spec.get("doc_theme") or ""),
+        recent_ids=recent_themes,
+        explicit_id=spec.get("theme_id") or spec.get("doc_theme"),
+        seed_text=f"{spec.get('title', '')} {scenes[0].get('caption', '')}",
     )
     trans_kind = str(spec.get("transition") or theme["transition"])
 
@@ -1454,7 +1449,7 @@ def render_project(
                     else:
                         composed = board.copy()
 
-                    draw_doc_hud(composed, theme, overall_p, idx, len(plan), case_id, handle, global_frame)
+                    draw_doc_hud(composed, theme, overall_p, idx, len(plan), case_id, handle, category)
                     if caption:
                         draw_doc_captions(composed, theme, caption, t_norm)
                     rgb = composed.convert("RGB")
@@ -1476,11 +1471,11 @@ def render_project(
     return {
         "version": VERSION,
         "theme_id": theme["id"],
-        "family": theme["family"],
+        "doc_world": theme["world"],
         "placement": theme["placement"],
         "hud_style": theme["hud_style"],
-        "caption_style": theme["caption_style"],
         "transition": trans_kind,
+        "caption_style": theme["caption_style"],
         "total_themes": len(doc_themes.DOC_THEMES),
         "total_engines": len(DOC_RENDERERS),
         "output": str(out_mp4),
@@ -1534,9 +1529,10 @@ def run_inforeel_job(job_dir: Path, preview: bool = False) -> None:
             recent = [h.get("theme_id") for h in hist if isinstance(h, dict) and h.get("job") != job_dir.name]
 
             default_cycle = [
-                "split_expose", "evidence_cutout", "headline_stack", "suspect_dossier",
-                "bar_evidence", "redaction_reveal", "connection_web", "leak_chat_log",
-                "bento_dossier", "money_trail", "verdict_split", "case_verdict_cta",
+                "split_dossier", "evidence_cutout", "redaction_reveal",
+                "bar_evidence", "connection_web", "suspect_profile",
+                "leaked_chat", "evidence_grid", "headline_stack",
+                "money_trail", "verdict_split", "case_verdict_cta",
             ]
             spec_scenes = []
             scene_audios: list[Path | None] = []
@@ -1552,8 +1548,9 @@ def run_inforeel_job(job_dir: Path, preview: bool = False) -> None:
 
             spec = {
                 "title": str(plan_obj.get("title_en", "")),
-                "doc_family": str(plan_obj.get("doc_family", "")),
-                "doc_theme": plan_obj.get("doc_theme"),
+                "category": str(plan_obj.get("category", "")),
+                "doc_world": plan_obj.get("doc_world") or plan_obj.get("doc_theme"),
+                "theme_id": plan_obj.get("theme_id"),
                 "case_id": str(plan_obj.get("case_id", "")),
                 "handle": handle,
                 "scenes": spec_scenes,
@@ -1578,7 +1575,7 @@ def run_inforeel_job(job_dir: Path, preview: bool = False) -> None:
                 write_social_files(job_dir, plan_obj)
                 atomic_write(job_dir / "doc_studio_layout.json", info)
                 hist = [h for h in hist if isinstance(h, dict) and h.get("job") != job_dir.name]
-                hist.append({"job": job_dir.name, "theme_id": info["theme_id"], "family": info["family"]})
+                hist.append({"job": job_dir.name, "theme_id": info["theme_id"], "world": info["doc_world"]})
                 atomic_write(hist_file, hist[-40:])
             atomic_write(status_file, "OK")
         except Exception as e:
