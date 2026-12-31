@@ -5,7 +5,7 @@ Breaks out of single centered-box templates by combining:
 - 21 distinct structural layouts:
     NEW Non-Card / Visual Archetypes (7):
       bento_grid, bar_chart, radial_gauge, node_flow, dm_thread,
-      swipe_stack, split_headline (with optional real photo embed)
+      swipe_stack, split_headline
     Non-SaaS / Editorial (5):
       kinetic_hook, lockscreen_alerts, code_terminal, editorial_quote, step_timeline
     Interactive SaaS / App UI (9):
@@ -22,6 +22,7 @@ from __future__ import annotations
 import fcntl
 import json
 import math
+import re
 import struct
 import subprocess
 import sys
@@ -69,6 +70,12 @@ def prog(t: float, start: float, end: float) -> float:
 
 def lerp(a: float, b: float, t: float) -> float:
     return a + (b - a) * t
+
+def _to_float(val: Any, default: float = 0.0) -> float:
+    if isinstance(val, (int, float)):
+        return float(val)
+    m = re.search(r"-?\d+(?:\.\d+)?", str(val or "").replace(",", ""))
+    return float(m.group(0)) if m else default
 
 def atomic_write(path: Path, data: Any) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -196,6 +203,19 @@ def text_size(draw: ImageDraw.ImageDraw, text: str, font: Any) -> tuple[int, int
     box = draw.textbbox((0, 0), text, font=font)
     return box[2] - box[0], box[3] - box[1]
 
+def _ellipsize(draw: ImageDraw.ImageDraw, text: str, font: Any, max_w: int) -> str:
+    """Strictly shrinks text until it fits max_w; guaranteed to terminate."""
+    s = str(text or "").strip()
+    if not s or text_size(draw, s, font)[0] <= max_w:
+        return s
+    base = s
+    while len(base) > 1:
+        base = base[:-1].rstrip()
+        cand = base + "..."
+        if text_size(draw, cand, font)[0] <= max_w:
+            return cand
+    return base
+
 def wrap_lines(draw: ImageDraw.ImageDraw, text: str, font: Any, max_w: int, max_lines: int = 2) -> list[str]:
     words = _clean_glyphs(text).split()
     if not words:
@@ -215,10 +235,7 @@ def wrap_lines(draw: ImageDraw.ImageDraw, text: str, font: Any, max_w: int, max_
     if cur and len(lines) < max_lines:
         lines.append(cur)
     if lines:
-        last = lines[-1]
-        while len(last) > 3 and text_size(draw, last, font)[0] > max_w:
-            last = last[:-2].rstrip() + "..."
-        lines[-1] = last
+        lines[-1] = _ellipsize(draw, lines[-1], font, max_w)
     return lines
 
 def fit_text(draw: ImageDraw.ImageDraw, text: str, weight: str, max_size: int, min_size: int, max_w: int) -> tuple[str, Any]:
@@ -228,9 +245,7 @@ def fit_text(draw: ImageDraw.ImageDraw, text: str, weight: str, max_size: int, m
         if text_size(draw, s, f)[0] <= max_w:
             return s, f
     f = get_font(weight, min_size, s)
-    while len(s) > 3 and text_size(draw, s, f)[0] > max_w:
-        s = s[:-2].rstrip() + "..."
-    return s, f
+    return _ellipsize(draw, s, f, max_w), f
 
 # ---------------------------------------------------------------------------
 # Vector Icon Primitives
@@ -494,7 +509,7 @@ def draw_typing_text(
         draw.line([(cx, y + 2), (cx, y + max(22, th + 2))], fill=(*theme["accent"], 255), width=3)
 
 # ---------------------------------------------------------------------------
-# 4 Distinct HUD Visual Worlds (no more identical top chrome on every video)
+# 4 Distinct HUD Visual Worlds
 # ---------------------------------------------------------------------------
 
 def draw_hud(
@@ -512,7 +527,6 @@ def draw_hud(
     h_clean = _clean_glyphs(handle)
 
     if style == "minimal_none":
-        # Clean full-bleed aesthetic: no progress bar, no step pill — only subtle handle
         if h_clean:
             f = get_font("bold", 17, h_clean)
             tw, _ = text_size(d, h_clean, f)
@@ -520,7 +534,6 @@ def draw_hud(
         return
 
     if style == "editorial_masthead":
-        # Magazine top rule + category tag left + handle right
         cat = _clean_glyphs(category or theme["family"].replace("_", " ")).upper()[:16]
         d.text((46, 38), cat, font=get_font("bold", 16), fill=(*theme["accent"], 255))
         if h_clean:
@@ -534,7 +547,6 @@ def draw_hud(
         return
 
     if style == "cyber_telemetry":
-        # Monospace dev/cyber status bar with blinking live dot
         mf = get_font("mono", 16)
         blink = (frame_idx // 12) % 2 == 0
         if blink:
@@ -545,7 +557,6 @@ def draw_hud(
             d.text((W - 46 - tw, 40), h_clean, font=mf, fill=(*theme["text_muted"], 220))
         return
 
-    # Default: saas_bar
     bar_x, bar_y, bar_w, bar_h = 46, 36, W - 92, 6
     track_c = (255, 255, 255, 42) if theme["mode"] == "dark" else (203, 213, 225, 190)
     d.rounded_rectangle((bar_x, bar_y, bar_x + bar_w, bar_y + bar_h), radius=3, fill=track_c)
@@ -559,7 +570,7 @@ def draw_hud(
         d.text((W - 46 - tw, 58), h_clean, font=f, fill=(*theme["text_muted"], 220))
 
 # ---------------------------------------------------------------------------
-# 4 Caption Styles (Drawn AFTER transition blend -> zero caption ghosting)
+# 4 Caption Styles
 # ---------------------------------------------------------------------------
 
 def draw_captions(canvas: Image.Image, theme: dict[str, Any], caption_text: str, t_norm: float) -> None:
@@ -632,11 +643,10 @@ def draw_captions(canvas: Image.Image, theme: dict[str, Any], caption_text: str,
             cx += ww
 
 # ---------------------------------------------------------------------------
-# 7 BRAND-NEW STRUCTURAL ENGINES (Breaking the Centered-Box Pattern!)
+# 7 Structural Non-Card Engines
 # ---------------------------------------------------------------------------
 
 def render_bento_grid(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Apple Keynote Asymmetric Bento Grid: 1 wide hero tile + 2 square tiles + 1 wide footer tile."""
     d = ImageDraw.Draw(canvas)
     title, tf = fit_text(d, str(data.get("title", "At a Glance")), "bold", 34, 22, W - 88)
     d.text((46, 118), title, font=tf, fill=(*theme["text_dark"], 255))
@@ -647,7 +657,6 @@ def render_bento_grid(canvas: Image.Image, theme: dict[str, Any], data: dict[str
         {"kicker": "REACH", "big": "+340%", "sub": "Avg retention boost"},
         {"kicker": "KEY ADVANTAGE", "big": "Zero PC Needed", "sub": "Runs completely on Android + Termux"},
     ]
-    # 4 asymmetric bento boxes: (x, y, w, h, accent_bg)
     layout = [
         (46, 186, 628, 220, True),
         (46, 428, 302, 260, False),
@@ -670,14 +679,13 @@ def render_bento_grid(canvas: Image.Image, theme: dict[str, Any], data: dict[str
 
         kicker = _clean_glyphs(item.get("kicker", f"0{i+1}")).upper()[:18]
         d.text((bx + 26, y + 24), kicker, font=get_font("bold", 16), fill=(*(fg_sub if is_accent else theme["accent"]), 230))
-        big, bf = fit_text(d, str(item.get("big", "")), "bold", 54 if bw > 400 else 46, 26, bw - 52)
+        big, bf = fit_text(d, str(item.get("big", "")), "bold", 54 if bw > 400 else 46, 24, bw - 52)
         d.text((bx + 26, y + 60), big, font=bf, fill=(*fg_main, 255))
         slines = wrap_lines(d, str(item.get("sub", "")), get_font("med", 20), bw - 52, 2)
         for li, sl in enumerate(slines):
             d.text((bx + 26, y + bh - 76 + li * 26), sl, font=get_font("med", 20, sl), fill=(*fg_sub, 225))
 
 def render_bar_chart(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Animated Data Bar Chart with proportional rising bars & live value labels."""
     d = ImageDraw.Draw(canvas)
     badge = str(data.get("badge", "DATA BREAKDOWN"))[:20]
     draw_pill(d, 46, 124, badge, theme["accent_soft"], theme["accent"], font_size=16)
@@ -690,9 +698,9 @@ def render_bar_chart(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
         {"label": "Auto UI", "value": 94, "display": "94%", "winner": True},
     ]
     bars = bars[:4]
-    max_v = max((float(b.get("value", 1)) for b in bars), default=100.0) or 100.0
+    vals = [max(1.0, _to_float(b.get("value"), 50.0)) for b in bars]
+    max_v = max(vals, default=100.0) or 100.0
 
-    # Chart baseline area (no heavy outer box — open editorial data feel!)
     base_y = 830
     chart_h = 500
     d.line([(46, base_y), (W - 46, base_y)], fill=(*theme["border"], 255), width=3)
@@ -708,7 +716,7 @@ def render_bar_chart(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
 
     for i, b in enumerate(bars):
         bp = ease_out_cubic(prog(t, 0.08 + i * 0.12, 0.56 + i * 0.10))
-        val = float(b.get("value", 50))
+        val = vals[i]
         h = max(18, int((val / max_v) * chart_h * bp))
         bx = start_x + i * (bar_w + gap)
         by = base_y - h
@@ -717,16 +725,14 @@ def render_bar_chart(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
         border_c = theme["accent"] if is_win else theme["border"]
         d.rounded_rectangle((bx, by, bx + bar_w, base_y), radius=20, fill=(*col, 255), outline=(*border_c, 255), width=3)
 
-        # Value label floating above bar
         disp = str(b.get("display", f"{int(round(val * bp))}"))
         if bp < 0.98 and disp.rstrip("%+xX").replace(".", "").isdigit():
             suf = disp[len(disp.rstrip("%+xX")):]
             disp = f"{int(round(val * bp))}{suf}"
-        vtxt, vf = fit_text(d, disp, "bold", 30, 18, bar_w + 14)
+        vtxt, vf = fit_text(d, disp, "bold", 30, 16, bar_w + 14)
         vw, vh = text_size(d, vtxt, vf)
         d.text((bx + (bar_w - vw) // 2, by - vh - 14), vtxt, font=vf, fill=(*(theme["accent"] if is_win else theme["text_dark"]), 255))
 
-        # X-axis label
         ltxt, lf = fit_text(d, str(b.get("label", f"Item {i+1}")), "bold" if is_win else "med", 21, 14, bar_w + 16)
         lw, _ = text_size(d, ltxt, lf)
         d.text((bx + (bar_w - lw) // 2, base_y + 18), ltxt, font=lf, fill=(*theme["text_dark"], 255))
@@ -738,7 +744,6 @@ def render_bar_chart(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
         d.text(((W - fw) // 2, 910), ftxt, font=ff, fill=(*theme["text_muted"], 255))
 
 def render_radial_gauge(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Giant Animated Circular Progress / Speedometer Ring + 2 bottom stat pills."""
     d = ImageDraw.Draw(canvas)
     title, tf = fit_text(d, str(data.get("title", "Efficiency Score")), "bold", 36, 24, W - 92)
     tw, _ = text_size(d, title, tf)
@@ -748,29 +753,26 @@ def render_radial_gauge(canvas: Image.Image, theme: dict[str, Any], data: dict[s
     sw, _ = text_size(d, sub, sf)
     d.text(((W - sw) // 2, 184), sub, font=sf, fill=(*theme["text_muted"], 255))
 
-    # Giant central ring (open on canvas — zero box!)
     cx, cy, r = W // 2, 470, 206
     bbox = (cx - r, cy - r, cx + r, cy + r)
     track_col = theme["surface_sub"] if theme["mode"] == "dark" else theme["border"]
     d.arc(bbox, start=0, end=360, fill=(*track_col, 255), width=32)
 
-    pct_target = clamp(float(data.get("percent", 88)), 5.0, 100.0)
+    pct_target = clamp(_to_float(data.get("percent"), 88.0), 5.0, 100.0)
     gp = ease_out_cubic(prog(t, 0.08, 0.74))
     sweep_deg = 360.0 * (pct_target / 100.0) * gp
     if sweep_deg > 2:
         d.arc(bbox, start=-90, end=-90 + sweep_deg, fill=(*theme["accent"], 255), width=32)
-        # Glowing round end cap
         ang = math.radians(-90 + sweep_deg)
         ex = cx + (r - 16) * math.cos(ang)
         ey = cy + (r - 16) * math.sin(ang)
         d.ellipse((ex - 16, ey - 16, ex + 16, ey + 16), fill=(*theme["accent"], 255))
 
-    # Center live counter
     cur_val = int(round(pct_target * gp))
     center_lbl = str(data.get("center_display") or f"{cur_val}%")
     if gp < 0.96:
         center_lbl = f"{cur_val}%"
-    ctxt, cf = fit_text(d, center_lbl, "bold", 96, 52, 290)
+    ctxt, cf = fit_text(d, center_lbl, "bold", 96, 48, 290)
     cw, ch = text_size(d, ctxt, cf)
     d.text((cx - cw // 2, cy - ch // 2 - 22), ctxt, font=cf, fill=(*theme["text_dark"], 255))
 
@@ -778,7 +780,6 @@ def render_radial_gauge(canvas: Image.Image, theme: dict[str, Any], data: dict[s
     uw, _ = text_size(d, unit, uf)
     d.text((cx - uw // 2, cy + 54), unit, font=uf, fill=(*theme["accent"], 255))
 
-    # 2 clean stat cards at bottom
     stats = data.get("stats") or [
         {"label": "Time Saved", "value": "3.5 hrs/day"},
         {"label": "Output Boost", "value": "4X Reels"},
@@ -792,12 +793,11 @@ def render_radial_gauge(canvas: Image.Image, theme: dict[str, Any], data: dict[s
         paste_card(canvas, theme, sx, sy, 300, 152, radius=26)
         d = ImageDraw.Draw(canvas)
         sl, slf = fit_text(d, str(st.get("label", "")), "med", 19, 15, 256)
-        sv, svf = fit_text(d, str(st.get("value", "")), "bold", 34, 22, 256)
+        sv, svf = fit_text(d, str(st.get("value", "")), "bold", 34, 20, 256)
         d.text((sx + 24, sy + 26), sl, font=slf, fill=(*theme["text_muted"], 255))
         d.text((sx + 24, sy + 68), sv, font=svf, fill=(*theme["text_dark"], 255))
 
 def render_node_flow(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Connected Architecture / System Node Diagram with animated glowing data pulses."""
     d = ImageDraw.Draw(canvas)
     title, tf = fit_text(d, str(data.get("title", "How The System Works")), "bold", 34, 22, W - 92)
     tw, _ = text_size(d, title, tf)
@@ -811,14 +811,12 @@ def render_node_flow(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
     ]
     nodes = nodes[:4]
     n = len(nodes)
-    # Zig-zag alternating left/right nodes for dynamic non-box flow!
     positions = []
     for i in range(n):
         nx = 54 if i % 2 == 0 else 174
         ny = 216 + i * 188
         positions.append((nx, ny, 492, 130))
 
-    # Draw connecting pipes & animated glowing data packet between nodes
     for i in range(n - 1):
         x1, y1, w1, h1 = positions[i]
         x2, y2, w2, h2 = positions[i + 1]
@@ -831,7 +829,6 @@ def render_node_flow(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
         seg_p = prog(t, 0.14 + i * 0.20, 0.36 + i * 0.20)
         if seg_p > 0.01:
             d.line(pts, fill=(*theme["accent"], 255), width=5)
-            # Moving glowing pulse dot along the connector
             if seg_p < 0.99:
                 if seg_p < 0.33:
                     u = seg_p / 0.33
@@ -862,8 +859,6 @@ def render_node_flow(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
         d.text((nx + off_x + 22, ny + 88), ns, font=nsf, fill=(*theme["text_muted"], 255))
 
 def render_dm_thread(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Authentic Mobile DM / Chat Conversation (alternating bubbles + typing indicator)."""
-    # Clean full-width top chat header bar (no outer card frame!)
     d = ImageDraw.Draw(canvas)
     hx, hy, hw, hh = 36, 118, W - 72, 92
     paste_card(canvas, theme, hx, hy, hw, hh, radius=28)
@@ -872,7 +867,6 @@ def render_dm_thread(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
     ini = _clean_glyphs(data.get("contact", "AI"))[:2].upper()
     iw, ih = text_size(d, ini, get_font("bold", 24))
     d.text((hx + 48 - iw // 2, hy + 46 - ih // 2 - 2), ini, font=get_font("bold", 24), fill=(*_btn_fg(theme["accent"]), 255))
-    # Green online dot
     d.ellipse((hx + 62, hy + 60, hx + 76, hy + 74), fill=(*theme["good"], 255), outline=(*theme["card_bg"], 255), width=2)
 
     cname, cf = fit_text(d, str(data.get("contact", "Creator Bot")), "bold", 24, 18, 360)
@@ -890,7 +884,6 @@ def render_dm_thread(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
         st = 0.06 + i * 0.20
         mp = ease_out_back(prog(t, st, st + 0.16))
         if mp <= 0.02:
-            # Show animated typing dots briefly before next message arrives
             if st - 0.10 <= t < st:
                 tx = 46 if m.get("side") == "left" else W - 180
                 d.rounded_rectangle((tx, cur_y, tx + 132, cur_y + 52), radius=24, fill=(*theme["card_bg"], 255), outline=(*theme["border"], 255), width=2)
@@ -916,7 +909,6 @@ def render_dm_thread(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
         cur_y += bh + 26
 
 def render_swipe_stack(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Layered 3-Card Deck where top cards physically swipe away to reveal the next card."""
     d = ImageDraw.Draw(canvas)
     title, tf = fit_text(d, str(data.get("title", "3 Secrets Nobody Tells You")), "bold", 34, 22, W - 88)
     tw, _ = text_size(d, title, tf)
@@ -929,13 +921,11 @@ def render_swipe_stack(canvas: Image.Image, theme: dict[str, Any], data: dict[st
     ]
     cards = cards[:3]
     n = len(cards)
-    # Determine which card is currently swiping out
-    # Card 0 swipes out at t=0.28..0.44, Card 1 swipes out at t=0.60..0.76, Card 2 stays!
+
     def draw_deck_card(idx: int, cx_off: int, cy_off: int, scale: float, angle: float, is_front: bool) -> None:
         cw, ch = int(560 * scale), int(580 * scale)
         card_img = Image.new("RGBA", (cw + 80, ch + 80), (0, 0, 0, 0))
         cd = ImageDraw.Draw(card_img)
-        # Soft drop shadow + card body
         cd.rounded_rectangle((46, 52, 46 + cw, 52 + ch), radius=34, fill=(0, 0, 0, 56 if is_front else 32))
         fill_c = theme["accent"] if (idx == n - 1 and is_front) else theme["card_bg"]
         fg_c = _btn_fg(theme["accent"]) if (idx == n - 1 and is_front) else theme["text_dark"]
@@ -948,7 +938,6 @@ def render_swipe_stack(canvas: Image.Image, theme: dict[str, Any], data: dict[st
         p_fg = theme["accent"]
         draw_pill(cd, 74, 78, tag, p_bg, p_fg, font_size=18)
 
-        # Big index watermark top-right
         cd.text((cw - 56, 70), f"0{idx+1}", font=get_font("bold", 42), fill=(*sub_c, 95))
 
         hl_lines = wrap_lines(cd, str(item.get("headline", "")), get_font("bold", 44), cw - 68, 3)
@@ -965,7 +954,6 @@ def render_swipe_stack(canvas: Image.Image, theme: dict[str, Any], data: dict[st
         py = 224 + (660 - card_img.height) // 2 + cy_off
         canvas.alpha_composite(card_img, (px, py))
 
-    # Draw back-to-front so front card sits on top
     active_idx = 0 if t < 0.44 else (1 if t < 0.76 else n - 1)
     for idx in range(n - 1, -1, -1):
         if idx < active_idx:
@@ -986,15 +974,12 @@ def render_swipe_stack(canvas: Image.Image, theme: dict[str, Any], data: dict[st
         draw_deck_card(idx, cx_off, cy_off, scale, angle, depth == 0)
 
 def render_split_headline(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
-    """Full-Bleed 50/50 Split Screen — Bold Accent Top Hero + Clean Bottom Takeaways (zero box)."""
     d = ImageDraw.Draw(canvas)
     split_y = 536
-    # Top full-bleed solid accent block sliding down smoothly
     top_p = ease_out_cubic(prog(t, 0.0, 0.16))
     cur_h = int(split_y * top_p)
     if cur_h > 10:
         d.rectangle((0, 0, W, cur_h), fill=(*theme["accent"], 255))
-        # Subtle geometric accent circle in top-right corner
         ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         od = ImageDraw.Draw(ov)
         od.ellipse((W - 220, -100, W + 160, 280), fill=(255, 255, 255, 28))
@@ -1019,7 +1004,6 @@ def render_split_headline(canvas: Image.Image, theme: dict[str, Any], data: dict
         stxt, sf = fit_text(d, sub, "med", 23, 17, W - 104)
         d.text((52, split_y - 68), stxt, font=sf, fill=(*fg_top, 220))
 
-    # Bottom half: clean open takeaways with vertical accent bars (no boxes!)
     points = data.get("points") or [
         "No more repetitive dashboard templates",
         "Concept-matched layouts & visual worlds",
@@ -1068,7 +1052,7 @@ def render_kinetic_hook(canvas: Image.Image, theme: dict[str, Any], data: dict[s
         lp = ease_out_back(prog(t, 0.06 + i * 0.11, 0.24 + i * 0.11))
         if lp <= 0.02:
             continue
-        txt, f = fit_text(d, ln, "bold", 78, 44, W - 96)
+        txt, f = fit_text(d, ln, "bold", 78, 40, W - 96)
         tw, th = text_size(d, txt, f)
         x = (W - tw) // 2
         y = start_y + i * 110 + int(lerp(46, 0, lp))
@@ -1196,7 +1180,7 @@ def render_editorial_quote(canvas: Image.Image, theme: dict[str, Any], data: dic
     big_stat = _clean_glyphs(data.get("big_stat", "10X"))[:12]
     if big_stat:
         sp = ease_out_back(prog(t, 0.10, 0.30))
-        stxt, sf = fit_text(d, big_stat, "bold", int(lerp(72, 108, clamp(sp))), 54, cw - 72)
+        stxt, sf = fit_text(d, big_stat, "bold", int(lerp(72, 108, clamp(sp))), 48, cw - 72)
         d.text((cx + 36, cy + 92), stxt, font=sf, fill=(*theme["accent"], 255))
 
     quote = _clean_glyphs(data.get("quote", "Creators who automate repetitive work publish 3x more consistently."))
@@ -1263,7 +1247,7 @@ def render_step_timeline(canvas: Image.Image, theme: dict[str, Any], data: dict[
             d.text((cx + 24, cy - ch // 2 + 62 + li * 26), sl, font=get_font("reg", 19, sl), fill=(*theme["text_muted"], 255))
 
 # ---------------------------------------------------------------------------
-# 9 Interactive SaaS / App UI Engines (with right-edge cursor landing fix)
+# 9 Interactive SaaS / App UI Engines
 # ---------------------------------------------------------------------------
 
 def render_hero_metrics(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
@@ -1315,14 +1299,12 @@ def render_hero_metrics(canvas: Image.Image, theme: dict[str, Any], data: dict[s
         d.rounded_rectangle((tx, ty, tx + tile_w, ty + 168), radius=22, fill=(*theme["surface_sub"], 255), outline=(*theme["border"], 255), width=2)
         mlbl, mf = fit_text(d, str(m.get("label", "Metric")), "med", 19, 15, tile_w - 40)
         d.text((tx + 22, ty + 20), mlbl, font=mf, fill=(*theme["text_muted"], 255))
-        try:
-            sv, ev = float(m.get("start", 0)), float(m.get("end", 100))
-        except Exception:
-            sv, ev = 0.0, 100.0
+        sv = _to_float(m.get("start"), 0.0)
+        ev = _to_float(m.get("end"), 100.0)
         cur = lerp(sv, ev, cnt_p)
         val_str = f"{cur:.1f}" if (abs(sv % 1) > 1e-6 or abs(ev % 1) > 1e-6) else f"{int(round(cur)):,}"
         full_val = f"{m.get('prefix', '')}{val_str}{m.get('suffix', '')}"
-        vtxt, vf = fit_text(d, full_val, "bold", 42, 24, tile_w - 40)
+        vtxt, vf = fit_text(d, full_val, "bold", 42, 22, tile_w - 40)
         d.text((tx + 22, ty + 54), vtxt, font=vf, fill=(*theme["text_dark"], 255))
         draw_pill(d, tx + 22, ty + 114, str(m.get("delta", "+28%"))[:12], theme["good_soft"], theme["good"], font_size=16, pad_x=12, pad_y=5)
 
@@ -1445,7 +1427,6 @@ def render_form_create(canvas: Image.Image, theme: dict[str, Any], data: dict[st
     lbl = str(data.get("btn_after", "Created")) if clicked else str(data.get("btn_before", "Create Project"))
     draw_button(d, btn_cx, btn_cy, cw - 68, 66, lbl, theme["good"] if clicked else theme["accent"], scale=btn_scale, radius=18, font_size=24, checked=clicked)
 
-    # Cursor lands on right edge of button -> never obscures label text
     cur_p = ease_in_out_cubic(prog(t, 0.56, 0.69))
     draw_cursor(canvas, theme, lerp(cx + cw - 30, btn_cx + 185, cur_p), lerp(cy + 430, btn_cy + 14, cur_p), prog(t, 0.70, 0.92) if t >= 0.70 else -1.0)
 
@@ -1735,7 +1716,6 @@ def render_viral_cta(canvas: Image.Image, theme: dict[str, Any], data: dict[str,
         draw_toast(canvas, theme, str(data.get("toast", "Link sent to your DM!")), prog(t, 0.80, 0.92))
 
 SCENE_RENDERERS = {
-    # 7 New Structural Non-Card Engines
     "bento_grid": render_bento_grid,
     "bar_chart": render_bar_chart,
     "radial_gauge": render_radial_gauge,
@@ -1743,13 +1723,11 @@ SCENE_RENDERERS = {
     "dm_thread": render_dm_thread,
     "swipe_stack": render_swipe_stack,
     "split_headline": render_split_headline,
-    # 5 Non-SaaS / Editorial Engines
     "kinetic_hook": render_kinetic_hook,
     "lockscreen_alerts": render_lockscreen_alerts,
     "code_terminal": render_code_terminal,
     "editorial_quote": render_editorial_quote,
     "step_timeline": render_step_timeline,
-    # 9 Interactive SaaS / App Engines
     "hero_metrics": render_hero_metrics,
     "app_search": render_app_search,
     "form_create": render_form_create,
