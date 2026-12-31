@@ -1,8 +1,9 @@
-// --- Live Continuous Status Toast HUD (Sleek Non-Blocking Floating Banner) ---
-// Wraps phase() and setBadge() to show a modern frosted status pill at top of screen
-// with live stage badge, exact progress text, and ticking elapsed timer.
+// --- Live Continuous Movable Status Toast HUD ---
+// Sleek frosted floating pill that shows live stage badge, exact progress text,
+// and ticking elapsed timer. Fully draggable anywhere on screen with saved position.
 (function(){
-  var hudWin=null, hudTimer=null, hudHideTimer=null, hudStage="READY", hudMsg="", hudStart=0;
+  var hudWin=null, hudTimer=null, hudHideTimer=null, hudStage="READY", hudMsg="", hudStart=0, hudGesture=null;
+  var hudPrefs=storages.create("newsreel-toolbar");
 
   function stageColor(st){
     var s=String(st||"").toUpperCase();
@@ -29,32 +30,83 @@
     return (m<10?"0":"")+m+":"+(s<10?"0":"")+s;
   }
 
+  function clampHud(x, y){
+    var w=220*density, h=46*density;
+    try{
+      if(hudWin&&hudWin.box){
+        var bw=hudWin.box.getWidth(), bh=hudWin.box.getHeight();
+        if(bw>0)w=bw+12*density;
+        if(bh>0)h=bh+12*density;
+      }
+    }catch(e){}
+    var cx=Math.round(Math.max(0, Math.min(x, Math.max(0, device.width-w))));
+    var cy=Math.round(Math.max(0, Math.min(y, Math.max(0, device.height-h))));
+    hudWin.setPosition(cx, cy);
+  }
+
   function ensureHud(){
     if(hudWin)return true;
     try{
       if(!floaty.checkPermission())return false;
       hudWin=floaty.rawWindow(
-        <frame w="*" paddingLeft="14" paddingRight="14" paddingTop="6" paddingBottom="6">
-          <horizontal id="box" gravity="center_vertical" paddingLeft="12" paddingRight="14" paddingTop="8" paddingBottom="8">
-            <frame id="dot" w="8" h="8" marginRight="8"/>
-            <text id="badge" text="READY" textSize="10sp" textStyle="bold" textColor="#FFFFFF" paddingLeft="8" paddingRight="8" paddingTop="3" paddingBottom="3" marginRight="9"/>
-            <text id="msg" text="" textSize="12sp" textStyle="bold" textColor="#F8FAFC" maxLines="1" ellipsize="end" layout_weight="1" w="0"/>
+        <frame padding="4">
+          <horizontal id="box" gravity="center_vertical" paddingLeft="10" paddingRight="12" paddingTop="8" paddingBottom="8">
+            <text id="grip" text="⋮⋮" textSize="11sp" textColor="#64748B" marginRight="6"/>
+            <frame id="dot" w="8" h="8" marginRight="7"/>
+            <text id="badge" text="READY" textSize="10sp" textStyle="bold" textColor="#FFFFFF" paddingLeft="7" paddingRight="7" paddingTop="3" paddingBottom="3" marginRight="8"/>
+            <text id="msg" text="" textSize="12sp" textStyle="bold" textColor="#F8FAFC" maxLines="1" ellipsize="end"/>
             <text id="clock" text="" textSize="11sp" textColor="#94A3B8" marginLeft="8"/>
           </horizontal>
         </frame>
       );
+      hudWin.setSize(-2, -2);
       hudWin.setTouchable(false);
-      hudWin.setSize(device.width, -2);
-      hudWin.setPosition(0, Math.round(34*density));
+      var sx=hudPrefs.get("hud_x", Math.round(12*density));
+      var sy=hudPrefs.get("hud_y", Math.round(34*density));
+      clampHud(sx, sy);
+
       ui.run(function(){
         try{
-          hudWin.box.setBackground(makeRoundedBg("#EB0F172A", 20, "#44334155"));
+          hudWin.box.setBackground(makeRoundedBg("#EB0F172A", 20, "#55334155"));
           hudWin.box.setElevation(10*density);
           hudWin.dot.setBackground(makeRoundedBg("#3B82F6", 99));
           hudWin.badge.setBackground(makeRoundedBg("#3B82F6", 10));
+          hudWin.msg.setMaxWidth(Math.round(device.width*0.50));
           hudWin.box.setVisibility(android.view.View.GONE);
         }catch(e){}
       });
+
+      hudWin.box.setOnTouchListener(new android.view.View.OnTouchListener({
+        onTouch: function(view, event){
+          var act=event.getActionMasked(), rx=event.getRawX(), ry=event.getRawY();
+          if(act===0){
+            hudGesture={x:rx, y:ry, ox:hudWin.getX(), oy:hudWin.getY(), drag:false};
+            ui.run(function(){try{hudWin.box.setScaleX(0.96);hudWin.box.setScaleY(0.96);}catch(e){}});
+            try{buzz(14);}catch(e){}
+            return true;
+          }
+          if(!hudGesture)return true;
+          var dx=rx-hudGesture.x, dy=ry-hudGesture.y;
+          if(act===2||act===1){
+            if(dx*dx+dy*dy>dragSlop*dragSlop)hudGesture.drag=true;
+            if(hudGesture.drag)clampHud(hudGesture.ox+dx, hudGesture.oy+dy);
+          }
+          if(act===1){
+            var ended=hudGesture; hudGesture=null;
+            ui.run(function(){try{hudWin.box.setScaleX(1);hudWin.box.setScaleY(1);}catch(e){}});
+            if(ended.drag){
+              hudPrefs.put("hud_x", hudWin.getX());
+              hudPrefs.put("hud_y", hudWin.getY());
+            }else if(hudMsg){
+              toast(hudStage+": "+hudMsg);
+            }
+          }else if(act===3||act===5){
+            hudGesture=null;
+            ui.run(function(){try{hudWin.box.setScaleX(1);hudWin.box.setScaleY(1);}catch(e){}});
+          }
+          return true;
+        }
+      }));
       return true;
     }catch(e){hudWin=null;return false;}
   }
@@ -63,10 +115,13 @@
     if(!ensureHud())return;
     var col=stageColor(hudStage);
     var elapsed=busy?fmtElapsed():"";
-    var cleanMsg=String(hudMsg||"").replace(/\s+/g," ").trim().slice(0,58);
+    var cleanMsg=String(hudMsg||"").replace(/\s+/g," ").trim().slice(0,56);
     ui.run(function(){
       try{
-        if(showNow)hudWin.box.setVisibility(android.view.View.VISIBLE);
+        if(showNow){
+          hudWin.box.setVisibility(android.view.View.VISIBLE);
+          hudWin.setTouchable(true);
+        }
         hudWin.dot.setBackground(makeRoundedBg(col, 99));
         hudWin.badge.setBackground(makeRoundedBg(col, 10));
         hudWin.badge.setText(String(hudStage||"WORK").slice(0,10));
@@ -80,7 +135,14 @@
     if(hudHideTimer){try{clearTimeout(hudHideTimer);}catch(e){}hudHideTimer=null;}
     hudHideTimer=setTimeout(function(){
       if(busy)return;
-      ui.run(function(){try{if(hudWin)hudWin.box.setVisibility(android.view.View.GONE);}catch(e){}});
+      ui.run(function(){
+        try{
+          if(hudWin){
+            hudWin.box.setVisibility(android.view.View.GONE);
+            hudWin.setTouchable(false);
+          }
+        }catch(e){}
+      });
     }, ms);
   }
 

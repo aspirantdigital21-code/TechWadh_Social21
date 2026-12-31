@@ -233,22 +233,46 @@ function imageModeMenu() {
 
 function configureNewJob(motion){
   var docStudio=motion==="doc_studio",uiStudio=motion==="ui_studio",adaptive=motion==="adaptive",creative=motion==="creative"||adaptive;
+  var modeKey=docStudio?"doc_studio":uiStudio?"ui_studio":(!creative&&motion)?"motion":null;
   var last=readJson(C.root+"/assets/last_job.json",{}), cfg={length:LENGTHS[last.length_index==null?1:last.length_index]||LENGTHS[1],provider:PROVIDERS[last.provider]?last.provider:"chatgpt",reference_mode:readJson(C.root+"/assets/reference_mode.json",{mode:"auto"}).mode,provider_window:last.provider_window==="full"?"full":"floating"};
   if(creative){cfg.creative_method="app";cfg.creative_bgm=false;cfg.creative_sfx=true;if(adaptive)cfg.adaptive_media=false;}
   while(true){
     var voice=loadVoiceCfg(), image=loadImgCfg();
-    var c=sheet(docStudio?"Documentary Evidence Board — settings":uiStudio?"Viral UI Studio 4.0 — settings":adaptive?"Adaptive Visual Studio — settings":creative?"Dynamic Creative Studio — settings":motion?"Motion Graphics — review settings":"New reel — review settings",["Duration: ~"+cfg.length.sec+"s / "+cfg.length.scenes+" scenes","Provider: "+PROVIDERS[cfg.provider].name,(creative?"Art direction: "+(cfg.creative_method==="api"?"Gemini API":"Selected AI app"):motion?"Visuals: animated graphics (local)":"Images: "+image.mode),"Voice: "+voice.engine+" · "+(voice.engine==="sarvam"?voice.sarvam_speaker:voice.engine==="edge"?voice.edge_voice:voice.engine==="elevenlabs"?voice.elevenlabs_voice:"Android Hindi")+" · "+voice.voice_speed+"×",(creative?(adaptive?"Media: "+(cfg.adaptive_media?"AI illustrations allowed":"Vector only")+" · ":"")+"Audio assets: "+(cfg.creative_bgm?"BGM on":"BGM off")+" / "+(cfg.creative_sfx?"SFX on":"SFX off"):motion?"Reference: off (motion graphics)":"Reference: "+cfg.reference_mode),"Provider window: "+(cfg.provider_window==="floating"?"Automatic floating":"Normal/full screen"),"Start with these settings","Studio approval / intro: "+studioSummary(studioDefaults())]);
+    var title=docStudio?"Documentary Evidence Board 2.0 — settings":uiStudio?"Viral UI Studio 4.0 — settings":adaptive?"Adaptive Visual Studio — settings":creative?"Dynamic Creative Studio — settings":motion?"Motion Graphics — review settings":"New reel — review settings";
+    var rows=[
+      {id:"duration", label:"Duration: ~"+cfg.length.sec+"s / "+cfg.length.scenes+" scenes"},
+      {id:"provider", label:"Provider: "+PROVIDERS[cfg.provider].name}
+    ];
+    if(modeKey&&typeof MODE_ENGINES==="object"&&MODE_ENGINES[modeKey]){
+      rows.push({id:"engines", label:"🎛  Engines: "+modeEnginesSummary(modeKey)});
+    }
+    rows.push({id:"visuals", label:creative?"Art direction: "+(cfg.creative_method==="api"?"Gemini API":"Selected AI app"):motion?"Themes: Automatic (anti-repeat)":"Images: "+image.mode});
+    rows.push({id:"voice", label:"Voice: "+voice.engine+" · "+(voice.engine==="sarvam"?voice.sarvam_speaker:voice.engine==="edge"?voice.edge_voice:voice.engine==="elevenlabs"?voice.elevenlabs_voice:"Android Hindi")+" · "+voice.voice_speed+"×"});
+    rows.push({id:"ref", label:creative?(adaptive?"Media: "+(cfg.adaptive_media?"AI illustrations allowed":"Vector only")+" · ":"")+"Audio assets: "+(cfg.creative_bgm?"BGM on":"BGM off")+" / "+(cfg.creative_sfx?"SFX on":"SFX off"):motion?"Reference: off (animated graphics)":"Reference: "+cfg.reference_mode});
+    rows.push({id:"window", label:"Provider window: "+(cfg.provider_window==="floating"?"Automatic floating":"Normal/full screen")});
+    rows.push({id:"studio", label:"Studio approval / intro: "+studioSummary(studioDefaults())});
+    rows.push({id:"start", label:"▶  Start with these settings"});
+
+    var c=sheet(title, rows.map(function(r){return r.label;}));
     if(c<0)return null;
-    if(c===0){var i=sheet("Target duration",LENGTHS.map(function(l){return "~"+l.sec+"s · "+l.scenes+" scenes";}));if(i>=0)cfg.length=LENGTHS[i];}
-    if(c===1){var p=sheet("Provider",["ChatGPT","Gemini"]);if(p>=0)cfg.provider=p===0?"chatgpt":"gemini";}
-    if(c===2&&creative){var cm=sheet("Creative AI route",["Selected ChatGPT/Gemini app (no API key)","Gemini API (existing key; quota may apply)","Configure Gemini API key/model"]);if(cm===0)cfg.creative_method="app";if(cm===1){if(readJson(C.root+"/assets/video_ai.json",{}).api_key)cfg.creative_method="api";else dialogs.alert("API key required","Configure Gemini key first.");}if(cm===2)videoAiSettings();}
-    if(c===2&&!motion)imageModeMenu();
-    if(c===3)voiceSettingsMenu();
-    if(c===4&&creative){var ca=sheet("Use your own authorized local audio assets",["Toggle BGM (currently "+cfg.creative_bgm+")","Toggle SFX (currently "+cfg.creative_sfx+")"].concat(adaptive?["Toggle optional AI illustrations (currently "+cfg.adaptive_media+")"]:[]));if(ca===0)cfg.creative_bgm=!cfg.creative_bgm;if(ca===1)cfg.creative_sfx=!cfg.creative_sfx;if(ca===2&&adaptive)cfg.adaptive_media=!cfg.adaptive_media;}
-    if(c===4&&!motion){var r=sheet("Reference mode",["Automatic discovery","Manual selection only","Off"]);if(r>=0)cfg.reference_mode=["auto","manual","off"][r];}
-    if(c===5){var mode=sheet("Provider window",["Automatic native floating (recommended)","Normal/full screen"]);if(mode>=0)cfg.provider_window=mode===0?"floating":"full";}
-    if(c===7)studioSettingsMenu();
-    if(c===6){if(motion){cfg.motion_graphics=true;cfg.reference_mode='off';}cfg.studio=studioDefaults();save(C.root+"/assets/last_job.json",JSON.stringify({length_index:LENGTHS.indexOf(cfg.length),provider:cfg.provider,provider_window:cfg.provider_window}));return cfg;}
+    var act=rows[c].id;
+    if(act==="duration"){var i=sheet("Target duration",LENGTHS.map(function(l){return "~"+l.sec+"s · "+l.scenes+" scenes";}));if(i>=0)cfg.length=LENGTHS[i];}
+    else if(act==="provider"){var p=sheet("Provider",["ChatGPT","Gemini"]);if(p>=0)cfg.provider=p===0?"chatgpt":"gemini";}
+    else if(act==="engines"){modeEnginesMenu(modeKey);}
+    else if(act==="visuals"&&creative){var cm=sheet("Creative AI route",["Selected ChatGPT/Gemini app (no API key)","Gemini API (existing key; quota may apply)","Configure Gemini API key/model"]);if(cm===0)cfg.creative_method="app";if(cm===1){if(readJson(C.root+"/assets/video_ai.json",{}).api_key)cfg.creative_method="api";else dialogs.alert("API key required","Configure Gemini key first.");}if(cm===2)videoAiSettings();}
+    else if(act==="visuals"&&!motion){imageModeMenu();}
+    else if(act==="voice"){voiceSettingsMenu();}
+    else if(act==="ref"&&creative){var ca=sheet("Use your own authorized local audio assets",["Toggle BGM (currently "+cfg.creative_bgm+")","Toggle SFX (currently "+cfg.creative_sfx+")"].concat(adaptive?["Toggle optional AI illustrations (currently "+cfg.adaptive_media+")"]:[]));if(ca===0)cfg.creative_bgm=!cfg.creative_bgm;if(ca===1)cfg.creative_sfx=!cfg.creative_sfx;if(ca===2&&adaptive)cfg.adaptive_media=!cfg.adaptive_media;}
+    else if(act==="ref"&&!motion){var r=sheet("Reference mode",["Automatic discovery","Manual selection only","Off"]);if(r>=0)cfg.reference_mode=["auto","manual","off"][r];}
+    else if(act==="window"){var mode=sheet("Provider window",["Automatic native floating (recommended)","Normal/full screen"]);if(mode>=0)cfg.provider_window=mode===0?"floating":"full";}
+    else if(act==="studio"){studioSettingsMenu();}
+    else if(act==="start"){
+      if(motion){cfg.motion_graphics=true;cfg.reference_mode='off';}
+      if(modeKey&&typeof getSelectedEngines==="function")cfg.selected_engines=getSelectedEngines(modeKey);
+      cfg.studio=studioDefaults();
+      save(C.root+"/assets/last_job.json",JSON.stringify({length_index:LENGTHS.indexOf(cfg.length),provider:cfg.provider,provider_window:cfg.provider_window}));
+      return cfg;
+    }
   }
 }
 function snapshotJob(cfg){
