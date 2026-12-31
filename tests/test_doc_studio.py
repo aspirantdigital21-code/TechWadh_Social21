@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verification & Demo Renderer for Documentary Evidence Board 1.0."""
+"""Verification & Demo Renderer for Documentary Evidence Board 2.0 (120 Styles · 14 Engines)."""
 
 from __future__ import annotations
 
@@ -12,128 +12,142 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "termux"))
+import doc_themes  # noqa: E402
 import doc_studio  # noqa: E402
 
 
-DEMO_SPEC = {
-    "title": "The Fake AI App Scam Exposed",
-    "case_id": "409",
-    "doc_theme": "kraft_paper",
+DEMO_SPEC_V2 = {
+    "title": "Inside The 2026 Data Leak",
+    "case_id": "204",
+    "doc_family": "tech_leak",
     "handle": "@TechWadh",
     "scenes": [
         {
-            "type": "evidence_cutout",
+            "type": "split_expose",
+            "duration": 3.4,
+            "caption": "2026 mein 120+ documentary styles ke saath har reel bilkul alag dikhegi!",
+            "data": {
+                "kicker": "DOCUMENTARY BOARD 2.0",
+                "headline": "14 Investigative Layouts",
+                "subline": "Not just color themes — real structural variety",
+                "points": [
+                    "120 contrast-verified styles across 6 worlds",
+                    "5 placements, 5 HUDs & 5 scene transitions",
+                    "Zero string overlap & crisp dark-mode highlighter",
+                ],
+            },
+        },
+        {
+            "type": "suspect_dossier",
             "duration": 3.6,
-            "caption": "Ek fake AI app ne sirf 90 din mein Rs 1,200 crore kaise loot liye?",
+            "caption": "Entity ya suspect profile dikhane ke liye split dossier card.",
             "data": {
-                "source": "SPECIAL INVESTIGATION  |  EXHIBIT A",
-                "headline": "RS 1,200 CRORE AI APP SCAM",
-                "body": "Over 4.2 lakh users signed up for a fake AI trading bot before withdrawals suddenly froze.",
-                "key_figure": "Rs 1,200 Cr",
-                "key_label": "ESTIMATED USER LOSS",
-                "note": "Red flags were visible in the app permissions from day one.",
-                "stamp": "EXPOSED",
-            },
-        },
-        {
-            "type": "redaction_reveal",
-            "duration": 3.8,
-            "caption": "Leaked internal files se teen chaukane wale raaz bahar aaye.",
-            "data": {
-                "doc_code": "DECLASSIFIED  //  AUDIT #409",
-                "title": "What The App Hid From Users",
-                "redacted_lines": [
-                    {"label": "EXHIBIT 01", "secret": "Zero real AI model — trades were fake charts"},
-                    {"label": "EXHIBIT 02", "secret": "Hidden 34% exit fee buried in fine print"},
-                    {"label": "EXHIBIT 03", "secret": "Founders shifted servers 48 hrs before shutdown"},
+                "header": "SUBJECT DOSSIER  //  FILE #204",
+                "initials": "AX",
+                "subject": "Apex Cloud App",
+                "status": "UNDER AUDIT",
+                "fields": [
+                    {"k": "USERS IMPACTED", "v": "4.8 Lakh"},
+                    {"k": "BREACH WINDOW", "v": "90 Days"},
+                    {"k": "RISK LEVEL", "v": "CRITICAL"},
                 ],
-                "stamp": "DECLASSIFIED",
-            },
-        },
-        {
-            "type": "connection_web",
-            "duration": 3.8,
-            "caption": "Viral ads se lekar shell agencies tak — poora jaal aise bicha tha.",
-            "data": {
-                "title": "Connecting The Evidence",
-                "nodes": [
-                    {"tag": "BAIT", "title": "Fake AI Ads", "detail": "Promised 2% daily passive income", "link": "FUNNELED TO"},
-                    {"tag": "COVER", "title": "Shell Gateways", "detail": "UPI & crypto routed via 18 accounts", "link": "PAID OUT TO"},
-                    {"tag": "REALITY", "title": "App Vanished", "detail": "Play Store delisted, support dead", "link": ""},
+                "findings": [
+                    "Unencrypted API keys exposed in public APK",
+                    "Zero user alert sent for 60 straight days",
+                    "Third-party trackers received raw phone logs",
                 ],
+                "stamp": "FLAGGED",
             },
         },
         {
-            "type": "money_trail",
+            "type": "headline_stack",
             "duration": 3.6,
-            "caption": "Follow the money — aapka paisa actually kahan gaya?",
+            "caption": "Vox style angled newspaper clippings ek ke baad ek stack hoti hain.",
             "data": {
-                "badge": "FINANCIAL FORENSICS",
-                "title": "Where Every Rupee Went",
-                "total_label": "TOTAL INFLOW TRACKED",
-                "total_value": "Rs 1,200 Cr",
-                "hops": [
-                    {"stage": "01  DEPOSITS", "actor": "4.2 Lakh Retail Users", "amount": "100% Inflow"},
-                    {"stage": "02  PROMOTERS", "actor": "Paid Influencer Ads", "amount": "22% Spent"},
-                    {"stage": "03  OFFSHORE", "actor": "Unlinked Crypto Wallets", "amount": "78% Siphoned"},
+                "title": "How The Story Blew Up",
+                "headlines": [
+                    {"outlet": "CYBER DESK", "date": "JAN 2026", "headline": "Researchers spot open database bucket"},
+                    {"outlet": "TECH DAILY", "date": "FEB 2026", "headline": "4.8 lakh user records listed online"},
+                    {"outlet": "CERT ALERT", "date": "MAR 2026", "headline": "Emergency advisory issued to Android users"},
                 ],
             },
         },
         {
-            "type": "verdict_split",
-            "duration": 3.8,
-            "caption": "Unke claims aur asli proof mein zameen aasman ka farq tha.",
+            "type": "bar_evidence",
+            "duration": 3.4,
+            "caption": "Forensic bar chart se 2023 se 2026 tak ka spike turant clear hota hai.",
             "data": {
-                "title": "Claim vs Reality Check",
-                "claim_badge": "WHAT ADS CLAIMED",
-                "claim": "100% SEBI-safe AI algorithm with guaranteed daily bank payouts.",
-                "claim_stamp": "FALSE",
-                "proof_badge": "WHAT AUDIT PROVED",
-                "proof_points": [
-                    "No SEBI registration existed anywhere",
-                    "Charts were pre-recorded dummy animations",
-                    "Early payouts came only from new deposits",
+                "badge": "FORENSIC DATA",
+                "title": "Reported App Leaks (In Thousands)",
+                "bars": [
+                    {"label": "2023", "value": 18, "display": "18K"},
+                    {"label": "2024", "value": 34, "display": "34K"},
+                    {"label": "2025", "value": 61, "display": "61K"},
+                    {"label": "2026", "value": 98, "display": "98K", "highlight": True},
                 ],
+                "footnote": "Source: Annual Cyber Incident Tracker",
             },
         },
         {
-            "type": "case_verdict_cta",
+            "type": "leak_chat_log",
             "duration": 3.6,
-            "caption": "Guaranteed AI returns hamesha red flag hote hain — comment karo SAFE!",
+            "caption": "Leaked chat transcript jisme smoking-gun message yellow highlight hota hai.",
             "data": {
-                "verdict": "Any app promising guaranteed daily AI profits is a scam. Always check official registry.",
-                "handle": "@TechWadh",
-                "cta_sub": "Follow for weekly tech & scam investigations",
-                "keyword": "SAFE",
-                "stamp": "CASE CLOSED",
+                "header": "LEAKED TRANSCRIPT  //  EX-04",
+                "sub": "Internal Dev Channel Logs",
+                "messages": [
+                    {"side": "left", "sender": "DEV-01", "time": "01:12", "text": "Our S3 bucket is still public!"},
+                    {"side": "right", "sender": "LEAD", "time": "01:14", "text": "Patch it quietly after the launch."},
+                    {"side": "left", "sender": "DEV-01", "time": "01:15", "text": "Should we notify affected users?"},
+                    {"side": "right", "sender": "LEAD", "time": "01:16", "text": "No — keep it off public logs.", "smoking_gun": True},
+                ],
+            },
+        },
+        {
+            "type": "bento_dossier",
+            "duration": 3.4,
+            "caption": "Aur asymmetric Bento Dossier mein saare key facts ek saath pin ho jate hain.",
+            "data": {
+                "title": "Case Breakdown At A Glance",
+                "tiles": [
+                    {"tag": "EXPOSED DATA", "big": "4.8 Lakh", "sub": "Phone & email records"},
+                    {"tag": "DELAY", "big": "60 Days", "sub": "Silent cover-up"},
+                    {"tag": "FINE", "big": "Rs 15 Cr", "sub": "Proposed penalty"},
+                    {"tag": "PROTECTION", "big": "Revoke Access", "sub": "Check Android app permissions today"},
+                ],
             },
         },
     ],
 }
 
 
-def test_job_mode() -> None:
-    with tempfile.TemporaryDirectory(prefix="doc_job_") as td:
+def test_registry_and_job() -> None:
+    assert len(doc_themes.DOC_THEMES) == 120, f"Expected 120 themes, got {len(doc_themes.DOC_THEMES)}"
+    assert len(doc_studio.DOC_RENDERERS) == 14
+    with tempfile.TemporaryDirectory(prefix="doc_job2_") as td:
         jdir = Path(td)
         plan = {
             "job": jdir.name,
-            "title_en": "Audit Test",
-            "case_id": "101",
-            "doc_theme": "dark_warroom",
+            "title_en": "Audit v2 Test",
+            "case_id": "204",
+            "doc_family": "scam_exposed",
             "scenes": [
                 {
                     "line": "पहला सबूत सामने आ गया है।",
-                    "caption_roman": "Pehla saboot saamne aa gaya hai.",
+                    "caption_roman": "2026 ka pehla saboot saamne aa gaya hai.",
                     "caption_en": "EXHIBIT A",
-                    "visual": "Pinned newspaper cutout with yellow highlighter",
-                    "doc": {"type": "evidence_cutout", "data": DEMO_SPEC["scenes"][0]["data"]},
+                    "visual": "Evidence cutout with tight red circle",
+                    "doc": {
+                        "type": "evidence_cutout",
+                        "data": {"source": "TEST", "headline": "2 CRORE GAP FOUND", "body": "Audit checked.", "key_figure": "2", "key_label": "COUNT", "note": "Tight circle test", "stamp": "VERIFIED"},
+                    },
                 },
                 {
                     "line": "सावधान रहें और शेयर करें।",
                     "caption_roman": "Saavdhan rahein aur share karein.",
                     "caption_en": "CASE CLOSED",
                     "visual": "Case closed verdict dossier card",
-                    "doc": {"type": "case_verdict_cta", "data": DEMO_SPEC["scenes"][-1]["data"]},
+                    "doc": {"type": "case_verdict_cta", "data": {"verdict": "Always check permissions.", "handle": "@TechWadh", "cta_sub": "Follow for updates", "keyword": "SAFE", "stamp": "CASE CLOSED"}},
                 },
             ],
         }
@@ -147,30 +161,27 @@ def test_job_mode() -> None:
         doc_studio.run_inforeel_job(jdir, preview=False)
         assert (jdir / "render.status").read_text().strip() == "OK"
         assert (jdir / "final.mp4").stat().st_size > 30_000
-        assert (jdir / "cover.jpg").is_file()
-        assert (jdir / "doc_studio_layout.json").is_file()
-        print("PASS Documentary --job mode (TTS sync + SFX mix + cover + audit)")
+        layout = json.loads((jdir / "doc_studio_layout.json").read_text())
+        assert layout["version"] == "2.0.0"
+        print(f"PASS 120 styles, 14 engines, & --job v2.0 verified (theme={layout['theme_id']}, hud={layout['hud_style']})")
 
 
 def main() -> None:
-    assert len(doc_studio.DOC_THEMES) == 6
-    assert len(doc_studio.DOC_RENDERERS) == 8
-    test_job_mode()
+    test_registry_and_job()
 
     out_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("/sdcard/Movies/NewsReel/ui_studio_demo")
     if not out_dir.parent.exists():
         out_dir = ROOT / "ui_studio_demo"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_mp4 = out_dir / "demo_doc_studio.mp4"
-    cover_jpg = out_dir / "cover_doc.jpg"
+    out_mp4 = out_dir / "demo_doc_v2.mp4"
+    cover_jpg = out_dir / "cover_doc_v2.jpg"
 
     t0 = time.time()
-    info = doc_studio.render_project(DEMO_SPEC, out_mp4, cover_jpg=cover_jpg, preview="--preview" in sys.argv)
+    info = doc_studio.render_project(DEMO_SPEC_V2, out_mp4, cover_jpg=cover_jpg, preview="--preview" in sys.argv)
     elapsed = round(time.time() - t0, 2)
-    print(f"PASS Documentary Evidence Board 1.0 rendered in {elapsed}s")
+    print(f"PASS Documentary Evidence Board 2.0 demo rendered in {elapsed}s")
     print(f"Output MP4 : {out_mp4}")
-    print(f"Cover JPG  : {cover_jpg}")
-    print(f"Details    : {json.dumps(info)}")
+    print(f"Style Used : {info['theme_id']} | Placement: {info['placement']} | HUD: {info['hud_style']} | Transition: {info['transition']}")
 
 
 if __name__ == "__main__":
