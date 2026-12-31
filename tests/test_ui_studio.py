@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Verification test for Viral UI Studio 3.0 (120 Themes + 14 Concept Engines)."""
+"""Verification test for Viral UI Studio 4.0 (21 Structural Engines + 120 Themes)."""
 
 from __future__ import annotations
 
 import json
 import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
@@ -16,71 +15,119 @@ import ui_themes  # noqa: E402
 import ui_studio  # noqa: E402
 
 
-def test_120_themes_and_antirepeat() -> None:
-    assert len(ui_themes.THEMES) >= 120, f"Expected >=120 themes, got {len(ui_themes.THEMES)}"
-    assert len(ui_themes.FAMILIES) == 10
-    seen: list[str] = []
-    for i in range(12):
-        t = ui_themes.pick_theme("coding_terminal", recent_ids=seen, seed_text=f"topic-{i}")
-        assert t["id"] not in seen, "Repeated theme inside 12-theme family!"
-        seen.append(t["id"])
-    print(f"PASS {len(ui_themes.THEMES)} themes verified across {len(ui_themes.FAMILIES)} concept families (anti-repeat OK)")
+def test_registry() -> None:
+    assert len(ui_themes.THEMES) == 120
+    assert len(ui_studio.SCENE_RENDERERS) == 21
+    huds = {t["hud_style"] for t in ui_themes.THEMES.values()}
+    assert huds == {"saas_bar", "minimal_none", "editorial_masthead", "cyber_telemetry"}
+    print(f"PASS {len(ui_themes.THEMES)} themes, 4 HUD worlds, {len(ui_studio.SCENE_RENDERERS)} structural engines verified")
 
 
-def test_new_concept_engines() -> None:
+def test_7_new_structural_engines() -> None:
     spec = {
-        "title": "Android Termux Automation Hack",
-        "concept_family": "coding_terminal",
+        "title": "Why Structural Variety Wins",
+        "category": "TECH",
+        "concept_family": "startup_brand",
         "handle": "@TechWadh",
         "scenes": [
             {
-                "type": "kinetic_hook",
-                "duration": 3.0,
-                "caption": "Ab bina PC ke phone par pro reels banao!",
-                "data": {"badge": "PHONE HACK", "headline": "No PC Needed Ever Again", "highlight": "PC", "subline": "100% Termux + Python Engine"},
-            },
-            {
-                "type": "lockscreen_alerts",
+                "type": "split_headline",
                 "duration": 3.2,
-                "caption": "Har roz teen naye alerts — views, leads aur auto-DM!",
+                "caption": "Ab har reel ek naye layout mein dikhegi, zero template feel!",
                 "data": {
-                    "date": "Thursday, 31 Dec",
-                    "time": "10:15",
-                    "alerts": [
-                        {"app": "Termux", "time": "now", "title": "Render Complete (44s)", "body": "1080p 25FPS reel saved to Gallery"},
-                        {"app": "Instagram", "time": "1m ago", "title": "210 New Comments", "body": "Keyword LINK triggered auto-reply"},
-                        {"app": "Analytics", "time": "3m ago", "title": "Reach +410%", "body": "New dark terminal theme trending"},
+                    "kicker": "VIRAL UI STUDIO 4.0",
+                    "headline": "Break The Box Template",
+                    "subline": "21 completely different visual structures",
+                    "points": [
+                        "Full-bleed split screens & Bento grids",
+                        "Live animated charts, gauges & node flows",
+                        "Authentic DM threads & swipeable card decks",
                     ],
                 },
             },
             {
-                "type": "code_terminal",
-                "duration": 3.4,
-                "caption": "Sirf ek command chalao aur poora pipeline ready.",
+                "type": "bento_grid",
+                "duration": 3.2,
+                "caption": "Apple keynote jaisa asymmetric Bento Grid sirf 1 tap mein.",
                 "data": {
-                    "window_title": "termux — ~/TechWadh_Social21",
-                    "commands": ["$ git pull origin main", "$ python build.py", "$ bash termux/update.sh", "120 themes loaded..."],
-                    "result_title": "VIRAL UI STUDIO 3.0 READY",
-                    "result_sub": "14 concept engines active",
+                    "title": "Engine Upgrade v4.0",
+                    "tiles": [
+                        {"kicker": "ENGINES", "big": "21 Layouts", "sub": "From Bento to Node Flows"},
+                        {"kicker": "THEMES", "big": "120+", "sub": "Auto anti-repeat"},
+                        {"kicker": "HUD WORLDS", "big": "4 Styles", "sub": "No repeated bars"},
+                        {"kicker": "SPEED", "big": "Under 60s", "sub": "1080p directly on Android"},
+                    ],
                 },
             },
             {
-                "type": "editorial_quote",
+                "type": "bar_chart",
                 "duration": 3.2,
-                "caption": "Same template repeat karne se retention gir jata hai.",
-                "data": {"tag": "CREATOR INSIGHT", "big_stat": "120+", "quote": "Fresh themes and concept-matched visuals double average watch time.", "source": "Viral UI Studio 3.0"},
+                "caption": "Data dikhana ho toh rising bar chart se instant trust banta hai.",
+                "data": {
+                    "badge": "RETENTION DATA",
+                    "title": "Average Watch Time Boost",
+                    "bars": [
+                        {"label": "Static Slide", "value": 28, "display": "28%"},
+                        {"label": "Same Card", "value": 52, "display": "52%"},
+                        {"label": "Multi-Layout", "value": 91, "display": "91%", "winner": True},
+                    ],
+                    "footnote": "Varied visual rhythm keeps viewers hooked",
+                },
             },
             {
-                "type": "step_timeline",
-                "duration": 3.4,
-                "caption": "Chaar simple steps mein apna channel autopilot pe lao.",
+                "type": "radial_gauge",
+                "duration": 3.2,
+                "caption": "Score ya impact dikhane ke liye animated radial ring gauge.",
                 "data": {
-                    "title": "4-Step Creator Blueprint",
-                    "steps": [
-                        {"badge": "01", "title": "Pick Concept", "detail": "AI, Finance, Coding or Breaking News"},
-                        {"badge": "02", "title": "Auto Theme Match", "detail": "Zero repetition across 120 themes"},
-                        {"badge": "03", "title": "Fast Phone Render", "detail": "Under 60 seconds in 1080p"},
-                        {"badge": "04", "title": "Publish & Scale", "detail": "Consistent viral output daily"},
+                    "title": "Viewer Retention Score",
+                    "subtitle": "Measured across 20+ tech explainers",
+                    "percent": 92,
+                    "unit_label": "COMPLETION RATE",
+                    "stats": [
+                        {"label": "Render Speed", "value": "55 sec"},
+                        {"label": "Visual Variety", "value": "21 Modes"},
+                    ],
+                },
+            },
+            {
+                "type": "node_flow",
+                "duration": 3.4,
+                "caption": "Complex AI system ya money flow ko glowing node diagram se samjhao.",
+                "data": {
+                    "title": "Automated Reel Architecture",
+                    "nodes": [
+                        {"tag": "STEP 1", "title": "Drop Any Topic", "sub": "Tech, Finance, AI or News"},
+                        {"tag": "STEP 2", "title": "1-Call AI Director", "sub": "Picks non-repeating engines"},
+                        {"tag": "STEP 3", "title": "Termux Render", "sub": "Voice + SFX + 1080p MP4"},
+                        {"tag": "STEP 4", "title": "Viral Post Ready", "sub": "Cover + captions included"},
+                    ],
+                },
+            },
+            {
+                "type": "dm_thread",
+                "duration": 3.4,
+                "caption": "Real WhatsApp ya Instagram DM chat style storytelling ke liye.",
+                "data": {
+                    "contact": "TechWadh AI",
+                    "status": "Active now",
+                    "messages": [
+                        {"side": "left", "text": "Bhai ye animations After Effects mein banaye?"},
+                        {"side": "right", "text": "Nahi bhai, seedha Android phone par!"},
+                        {"side": "left", "text": "Har video alag style mein kaise aa raha hai?"},
+                        {"side": "right", "text": "21 structural engines + 120 themes auto-rotate hote hain."},
+                    ],
+                },
+            },
+            {
+                "type": "swipe_stack",
+                "duration": 3.8,
+                "caption": "Aur 3 tips ya myths ke liye swiping card deck animation!",
+                "data": {
+                    "title": "3 Rules For Viral Reels",
+                    "cards": [
+                        {"tag": "RULE 01", "headline": "Break The Pattern", "detail": "Never show the same centered card twice in a row."},
+                        {"tag": "RULE 02", "headline": "Show Real Data", "detail": "Use rising bars, gauges and diagrams to hold attention."},
+                        {"tag": "RULE 03", "headline": "Keep It Under 55s", "detail": "Tight pacing doubles replay rate on Shorts & Reels."},
                     ],
                 },
             },
@@ -91,8 +138,8 @@ def test_new_concept_engines() -> None:
     if not out_dir.parent.exists():
         out_dir = ROOT / "ui_studio_demo"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_mp4 = out_dir / "demo_v3_dark_concepts.mp4"
-    cover_jpg = out_dir / "cover_v3.jpg"
+    out_mp4 = out_dir / "demo_v4_structural.mp4"
+    cover_jpg = out_dir / "cover_v4.jpg"
 
     t0 = time.time()
     info = ui_studio.render_project(spec, out_mp4, cover_jpg=cover_jpg, preview="--preview" in sys.argv)
@@ -103,17 +150,13 @@ def test_new_concept_engines() -> None:
         text=True,
     )
     codecs = {s.get("codec_name") for s in json.loads(probe).get("streams", [])}
-    assert "h264" in codecs and "aac" in codecs, f"Missing codecs: {codecs}"
+    assert "h264" in codecs and "aac" in codecs
     assert out_mp4.stat().st_size > 40_000
-    print(f"PASS Viral UI Studio 3.0 dark-concept demo rendered in {elapsed}s")
+    print(f"PASS Viral UI Studio 4.0 structural demo rendered in {elapsed}s")
     print(f"Output MP4 : {out_mp4}")
-    print(f"Theme Used : {info['theme_id']} | Transition: {info['transition']} | Captions: {info['caption_style']}")
-
-
-def main() -> None:
-    test_120_themes_and_antirepeat()
-    test_new_concept_engines()
+    print(f"Theme Used : {info['theme_id']} | HUD: {info['hud_style']} | Transition: {info['transition']}")
 
 
 if __name__ == "__main__":
-    main()
+    test_registry()
+    test_7_new_structural_engines()

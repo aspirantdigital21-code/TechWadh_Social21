@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
-"""120+ Contrast-Verified Concept Themes for Viral UI Studio 3.0.
+"""120+ Contrast-Verified Concept Themes & 4 Visual Worlds for Viral UI Studio 4.0.
 
 Organized into 10 concept families x 12 distinct themes each = 120 unique themes.
-Every theme pairs a curated color palette (guaranteed readable contrast) with a
-background texture, card style, transition style, and caption style so even
-100+ consecutive tech/AI/finance/news reels stay visually fresh.
+Each theme pairs a curated color palette with a background texture, card style,
+transition style, caption style, and HUD world (saas_bar, minimal_none,
+editorial_masthead, cyber_telemetry) so consecutive reels look genuinely distinct.
 """
 
 from __future__ import annotations
 
 import hashlib
 from typing import Any
-
-# ---------------------------------------------------------------------------
-# 10 Concept Families — each has 4 curated palettes x 3 style variants = 12 themes
-# Total = 120 unique named themes
-# ---------------------------------------------------------------------------
 
 _BASE_FAMILIES: dict[str, list[dict[str, Any]]] = {
     "ai_saas": [
@@ -400,33 +395,24 @@ _BASE_FAMILIES: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-# 3 Structural Variants per base palette -> 40 palettes x 3 = 120 unique themes!
 _STYLE_VARIANTS = [
-    {
-        "vslug": "soft",
-        "texture": "bokeh_dots",
-        "card_style": "elevated",
-        "card_radius": 30,
-        "transition": "slide_left",
-        "caption_style": "floating_halo",
-    },
-    {
-        "vslug": "grid",
-        "texture": "blueprint_grid",
-        "card_style": "bordered",
-        "card_radius": 22,
-        "transition": "slide_up",
-        "caption_style": "highlight_bar",
-    },
-    {
-        "vslug": "bold",
-        "texture": "diagonal_mesh",
-        "card_style": "brutal",
-        "card_radius": 18,
-        "transition": "zoom_punch",
-        "caption_style": "pill_box",
-    },
+    {"vslug": "soft", "texture": "bokeh_dots", "card_style": "elevated", "card_radius": 30},
+    {"vslug": "grid", "texture": "blueprint_grid", "card_style": "bordered", "card_radius": 22},
+    {"vslug": "bold", "texture": "diagonal_mesh", "card_style": "brutal", "card_radius": 18},
 ]
+
+_FAMILY_HUD_PRIMARY = {
+    "ai_saas": ["saas_bar", "minimal_none", "saas_bar"],
+    "coding_terminal": ["cyber_telemetry", "minimal_none", "cyber_telemetry"],
+    "fintech_money": ["editorial_masthead", "saas_bar", "cyber_telemetry"],
+    "tech_news": ["editorial_masthead", "minimal_none", "editorial_masthead"],
+    "creator_growth": ["minimal_none", "saas_bar", "minimal_none"],
+    "myth_compare": ["minimal_none", "editorial_masthead", "minimal_none"],
+    "mobile_alerts": ["minimal_none", "saas_bar", "minimal_none"],
+    "editorial_story": ["editorial_masthead", "minimal_none", "editorial_masthead"],
+    "productivity_lab": ["saas_bar", "editorial_masthead", "minimal_none"],
+    "startup_brand": ["editorial_masthead", "minimal_none", "saas_bar"],
+}
 
 _EXTRA_TRANSITIONS = ["slide_left", "slide_up", "zoom_punch", "crossfade", "hard_cut"]
 _EXTRA_CAPTIONS = ["floating_halo", "highlight_bar", "pill_box", "minimal_clean"]
@@ -438,6 +424,7 @@ def _build_registry() -> None:
     idx = 0
     for family, palettes in _BASE_FAMILIES.items():
         FAMILY_THEMES[family] = []
+        hud_cycle = _FAMILY_HUD_PRIMARY.get(family, ["saas_bar", "minimal_none", "editorial_masthead"])
         for pi, pal in enumerate(palettes):
             for vi, var in enumerate(_STYLE_VARIANTS):
                 tid = f"{family}__{pal['slug']}_{var['vslug']}"
@@ -446,7 +433,7 @@ def _build_registry() -> None:
                 theme.update(var)
                 theme["id"] = tid
                 theme["family"] = family
-                # Diversify transitions & captions across the 120 themes
+                theme["hud_style"] = hud_cycle[(pi + vi) % len(hud_cycle)]
                 theme["transition"] = _EXTRA_TRANSITIONS[(idx + pi) % len(_EXTRA_TRANSITIONS)]
                 theme["caption_style"] = _EXTRA_CAPTIONS[(idx + vi) % len(_EXTRA_CAPTIONS)]
                 theme["good"] = (52, 211, 153) if is_dark else (16, 185, 129)
@@ -466,7 +453,7 @@ FAMILIES = list(FAMILY_THEMES.keys())
 
 def infer_family(text: str, category: str = "") -> str:
     blob = f"{category} {text}".lower()
-    if any(k in blob for k in ("code", "python", "termux", "script", "github", "api", "hack", "linux", "terminal", "dev")):
+    if any(k in blob for k in ("code", "python", "termux", "script", "github", "api", "hack", "linux", "terminal", "dev", "cyber")):
         return "coding_terminal"
     if any(k in blob for k in ("money", "rupee", "earn", "income", "finance", "stock", "salary", "tax", "monetiz", "revenue", "crore", "lakh", "dollar")):
         return "fintech_money"
@@ -499,7 +486,6 @@ def pick_theme(
     pool = FAMILY_THEMES[fam]
     fresh = [tid for tid in pool if tid not in recent]
     if not fresh:
-        # All 12 in this family were recently used -> pick fresh from any family
         fresh = [tid for tid in THEMES if tid not in recent] or pool
     h = int(hashlib.sha256(f"{seed_text}|{len(recent)}".encode("utf-8", "ignore")).hexdigest(), 16)
     chosen = fresh[h % len(fresh)]
@@ -507,5 +493,3 @@ def pick_theme(
 
 if __name__ == "__main__":
     print(f"Total themes: {len(THEMES)} across {len(FAMILIES)} concept families")
-    for f in FAMILIES:
-        print(f"  - {f}: {len(FAMILY_THEMES[f])} themes")
