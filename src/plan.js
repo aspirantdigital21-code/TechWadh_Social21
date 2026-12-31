@@ -55,6 +55,7 @@ function topicPrompt(topic, tag) {
     "  * visual: detailed 9:16 vertical image prompt for this scene" + STYLE + EXTRA + referencePromptHint();
 }
 function planPrompt(body, tag) {
+  if(typeof isUiStudioJob==='function'&&isUiStudioJob(job))return uiStudioPrompt(body,tag);
   if(typeof isCreativeJob==='function'&&isCreativeJob(job))return creativeScriptPrompt(body,tag);
   if(typeof isMotionJob==='function'&&isMotionJob(job))return motionPrompt(body,tag);
   var len = lengthCfg() || LENGTHS[1];
