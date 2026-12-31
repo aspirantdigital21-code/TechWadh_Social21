@@ -6,7 +6,7 @@ root="/sdcard/Movies/NewsReel"
 [ -f "$root/.ready" ] || { echo "First installation: bash install.sh"; exit 1; }
 command -v python >/dev/null; command -v ffmpeg >/dev/null; command -v ffprobe >/dev/null
 # If a helper is still running, leave files untouched.
-if command -v pgrep >/dev/null && pgrep -f '[/]\.newsreel/(render|commentary|creator|ref_video|tts|image_frame|imgsearch|fetch|studio|motion|creative|adaptive|ui_studio)\.py' >/dev/null; then
+if command -v pgrep >/dev/null && pgrep -f '[/]\.newsreel/(render|commentary|creator|ref_video|tts|image_frame|imgsearch|fetch|studio|motion|creative|adaptive|ui_studio|doc_studio)\.py' >/dev/null; then
   echo "InfoReel helper still running. Let export finish, stop AutoJs6 and retry."
   exit 1
 fi
@@ -24,9 +24,9 @@ done
 python -m py_compile "$dest"/*.py
 printf "5.1.8\n" > "$root/.studio_version.new"
 mv -f "$root/.studio_version.new" "$root/.studio_version"
-# Motion Studio & Viral UI Studio use Pillow; do not break existing modes if Pillow is absent.
+# Motion Studio, Viral UI Studio & Documentary Studio use Pillow.
 if ! python -c "from PIL import Image, ImageDraw, ImageFont" 2>/dev/null; then
-  echo "Installing optional Pillow for Motion & Viral UI Studio..."
+  echo "Installing optional Pillow for Motion, Viral UI & Documentary Studio..."
   pkg install -y python-pillow || python -m pip install Pillow || true
 fi
 if python -c "from PIL import Image, ImageDraw, ImageFont" 2>/dev/null; then
@@ -36,11 +36,16 @@ if python -c "from PIL import Image, ImageDraw, ImageFont" 2>/dev/null; then
   if uiv=$(python "$dest/ui_studio.py" --probe 2>/dev/null); then
     printf "%s\n" "$uiv" > "$root/.ui_studio_version.new"
     mv -f "$root/.ui_studio_version.new" "$root/.ui_studio_version"
-    echo "VIRAL UI STUDIO 2.0 READY: $uiv"
+    echo "VIRAL UI STUDIO READY: $uiv"
+  fi
+  if docv=$(python "$dest/doc_studio.py" --probe 2>/dev/null); then
+    printf "%s\n" "$docv" > "$root/.doc_studio_version.new"
+    mv -f "$root/.doc_studio_version.new" "$root/.doc_studio_version"
+    echo "DOCUMENTARY EVIDENCE BOARD READY: $docv"
   fi
 else
-  rm -f "$root/.motion_version" "$root/.ui_studio_version"
-  echo "Motion / Viral UI Studio not ready: Pillow missing. Existing 5.1.8 workflows remain ready."
+  rm -f "$root/.motion_version" "$root/.ui_studio_version" "$root/.doc_studio_version"
+  echo "Motion / UI / Documentary Studio not ready: Pillow missing. Existing 5.1.8 workflows remain ready."
 fi
 echo "INFOREEL 5.1.8 PREMIUM STUDIO 3.0 READY (compatibility renderer)"
 echo "Previous helpers backed up to $backup"

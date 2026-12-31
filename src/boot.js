@@ -39,7 +39,7 @@ var menuOpen=false;
 function inputMenu() {
   if(menuOpen||busy)return;menuOpen=true;
   threads.start(function() {try{
-    var c = sheet("Reel kisse banani hai?", ["📄  Full article (khula page)", "🖼  Photo (screen par khuli)", "✍  Topic likho", "🔗  Web link", "▶  Resume pending reel", "🎬  Video Commentary / Remix", "✨  Motion Graphics Studio", "🎨  Dynamic Creative Studio 6.0", "🎬  Adaptive Visual Studio 6.2", "🚀  Viral UI Studio 2.0"]);
+    var c = sheet("Reel kisse banani hai?", ["📄  Full article (khula page)", "🖼  Photo (screen par khuli)", "✍  Topic likho", "🔗  Web link", "▶  Resume pending reel", "🎬  Video Commentary / Remix", "✨  Motion Graphics Studio", "🎨  Dynamic Creative Studio 6.0", "🎬  Adaptive Visual Studio 6.2", "🚀  Viral UI Studio 4.0", "🕵️  Documentary Evidence Board 1.0"]);
     if (c === 0) runJob(false);
     if (c === 1) runJob(false, { photo: true });
     if (c === 2 || c === 3) {
@@ -52,6 +52,7 @@ function inputMenu() {
     if(c===7)creativeInputMenu();
     if(c===8)adaptiveInputMenu();
     if(c===9)uiStudioInputMenu();
+    if(c===10)docStudioInputMenu();
   }finally{menuOpen=false;}});
 }
 function toolbarMenu() {

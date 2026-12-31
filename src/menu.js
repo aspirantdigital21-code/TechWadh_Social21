@@ -17,7 +17,6 @@ function cleanOldTempFiles() {
   for (var i = 0; i < dirs.length; i++) {
     var d = C.root + "/" + dirs[i];
     if (!files.isDir(d) || dirs[i] === "assets") continue;
-    // Never delete files required by an active pending job
     if (pending && d === pending) continue;
     if (!files.exists(d + "/final.mp4")) continue;
     var items = files.listDir(d);
@@ -34,7 +33,6 @@ function cleanOldTempFiles() {
   toast("Cleaned " + removed + " temp files.");
 }
 
-/** Independent regeneration: normal scene images and reference-panel images (s01r, s02r, …). */
 function regenerateImagesMenu() {
   var prefs = storages.create("newsreel-v1"), pending = prefs.get("pending", "");
   if(isVideoJob(pending)){toast("Resume Video Commentary to use its dedicated source-only editor");return;}
@@ -59,6 +57,7 @@ function selectPending(){
 function managePending(){
   var selected=selectPending();if(!selected)return;
   if(isVideoJob(selected)){manageVideoPending(selected);return;}
+  if(typeof isDocStudioJob==="function"&&isDocStudioJob(selected)){if((files.exists(selected+"/render.status")&&files.read(selected+"/render.status")==="RUNNING")||(files.exists(selected+"/motion_preview.status")&&files.read(selected+"/motion_preview.status")==="RUNNING")){runJob(true);return;}var md=sheet("Pending Documentary Board",["Resume / review documentary preview","Edit narration","Studio approvals / intro"]);if(md===0)runJob(true);if(md===1)editPendingScriptLine();if(md===2)studioSettingsMenu(selected);return;}
   if(typeof isUiStudioJob==="function"&&isUiStudioJob(selected)){if((files.exists(selected+"/render.status")&&files.read(selected+"/render.status")==="RUNNING")||(files.exists(selected+"/motion_preview.status")&&files.read(selected+"/motion_preview.status")==="RUNNING")){runJob(true);return;}var mu=sheet("Pending Viral UI Studio",["Resume / review UI preview","Edit narration","Studio approvals / intro"]);if(mu===0)runJob(true);if(mu===1)editPendingScriptLine();if(mu===2)studioSettingsMenu(selected);return;}
   if(typeof isCreativeJob==="function"&&isCreativeJob(selected)){if((files.exists(selected+"/render.status")&&files.read(selected+"/render.status")==="RUNNING")||(files.exists(selected+"/motion_preview.status")&&files.read(selected+"/motion_preview.status")==="RUNNING")){runJob(true);return;}var adaptive6=typeof isAdaptiveJob==="function"&&isAdaptiveJob(selected);var m6=sheet(adaptive6?"Pending Adaptive Visual Studio":"Pending Dynamic Creative",["Resume / review creative shots","Edit narration","Studio approvals / intro","Switch app / Gemini API route"].concat(adaptive6?["Switch ChatGPT / Gemini app"]:[]));if(m6===0)runJob(true);if(m6===1)editPendingScriptLine();if(m6===2)studioSettingsMenu(selected);if(m6===3){var route=sheet("Creative AI route",["AI app","Gemini API"]),cfg6=readJson(selected+"/job_settings.json",{});if(route===0||(route===1&&readJson(C.root+"/assets/video_ai.json",{}).api_key)){cfg6.creative_method=route===0?"app":"api";save(selected+"/job_settings.json",JSON.stringify(cfg6));}else if(route===1)dialogs.alert("API key required","Configure Gemini API settings first.");}if(m6===4&&adaptive6){var ap=sheet("App provider",["ChatGPT","Google Gemini"]);if(ap>=0){var ak=ap===0?"chatgpt":"gemini",acfg=readJson(selected+"/job_settings.json",{});acfg.provider=ak;acfg.creative_method="app";save(selected+"/job_settings.json",JSON.stringify(acfg,null,2));save(selected+"/provider.txt",ak);}}return;}
   if(isMotionJob(selected)){if((files.exists(selected+"/render.status")&&files.read(selected+"/render.status")==="RUNNING")||(files.exists(selected+"/motion_preview.status")&&files.read(selected+"/motion_preview.status")==="RUNNING")){runJob(true);return;}var m=sheet("Pending Motion Graphics",["Resume / review motion preview","Edit narration","Studio approvals / intro"]);if(m===0)runJob(true);if(m===1)editPendingScriptLine();if(m===2)studioSettingsMenu(selected);return;}

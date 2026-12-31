@@ -6,7 +6,6 @@ function ensureStudioRuntime(){
 }
 function studioExportMatches(dir){
   var c=readJson(dir+"/job_settings.json",{}),s=c.studio;
-  // Completed/resumed older outputs without an explicit profile remain playable.
   if(!s||!s.profile)return true;
   var r=readJson(dir+"/studio_layout.json",null);
   return !!(r&&r.renderer_version==="5.1.8"&&r.profile===s.profile);
@@ -24,7 +23,6 @@ function recoverStudioExport(dir){
   ["render.status","video_result_render.json","video_approval.json","video_preview.json","video_timeline.json"].forEach(function(n){files.remove(dir+"/"+n);});
   phase("Previous MP4 backed up; rebuilding from saved media");
 }
-// Finished reel: number folder -> title folder. Only after render, because plan.json is checked against the number.
 function titleFolder(dir) {
   try {
     var title = String(JSON.parse(files.read(dir + "/plan.json")).title_en || "");
@@ -72,7 +70,7 @@ function pipeline(resume, topic) {
     job=pending;active=chooseProvider(job);
     if(!files.exists(job+"/job_settings.json"))snapshotJob({length:lengthCfg()||LENGTHS[1],provider:active.key,reference_mode:getReferenceMode()});
   }else{
-    var config=configureNewJob(topic&&topic.ui_studio?"ui_studio":topic&&topic.adaptive_visual?"adaptive":topic&&topic.dynamic_creative?"creative":!!(topic&&topic.motion_graphics)); if(!config)fail("Cancelled — no job created");
+    var config=configureNewJob(topic&&topic.doc_studio?"doc_studio":topic&&topic.ui_studio?"ui_studio":topic&&topic.adaptive_visual?"adaptive":topic&&topic.dynamic_creative?"creative":!!(topic&&topic.motion_graphics)); if(!config)fail("Cancelled — no job created");
     active=PROVIDERS[config.provider];job=C.root+"/"+Date.now();files.ensureDir(job+"/");
     save(job+"/input.json",JSON.stringify(topic||{article:true}));
     snapshotJob(config);
@@ -82,10 +80,11 @@ function pipeline(resume, topic) {
     else if(topic&&topic.motion_graphics&&topic.topic){save(job+"/topic.txt",topic.topic);save(job+"/article.txt",topic.topic);}
   }
   ensureStudioRuntime();
-  var uiStudio=typeof isUiStudioJob==="function"&&isUiStudioJob(job),motion=typeof isMotionJob==="function"&&isMotionJob(job),creative=typeof isCreativeJob==="function"&&isCreativeJob(job);if(uiStudio)uiStudioReady();else if(creative){creativeReady();if(typeof isAdaptiveJob==="function"&&isAdaptiveJob(job)&&!files.exists(C.root+"/.adaptive_version"))fail("Run bash termux/adaptive_setup.sh first; existing modes are unchanged.");}else if(motion)motionReady();
+  var docStudio=typeof isDocStudioJob==="function"&&isDocStudioJob(job),uiStudio=typeof isUiStudioJob==="function"&&isUiStudioJob(job),motion=typeof isMotionJob==="function"&&isMotionJob(job),creative=typeof isCreativeJob==="function"&&isCreativeJob(job);
+  if(docStudio)docStudioReady();else if(uiStudio)uiStudioReady();else if(creative){creativeReady();if(typeof isAdaptiveJob==="function"&&isAdaptiveJob(job)&&!files.exists(C.root+"/.adaptive_version"))fail("Run bash termux/adaptive_setup.sh first; existing modes are unchanged.");}else if(motion)motionReady();
   resetProviderWindowSession();
-  phase(uiStudio?"Viral UI Studio 2.0 · Apple/SaaS animations":creative?(typeof isAdaptiveJob==="function"&&isAdaptiveJob(job)?"Adaptive Visual Studio 6.2":"Dynamic Creative Studio · unique visual direction"):motion?"Motion Graphics Studio · procedural animations":"Visual profile · "+studioSummary(studioJobCfg()));
-  if(files.exists(job+"/render.status")&&["RUNNING","OK"].indexOf(files.read(job+"/render.status"))>=0){if(uiStudio)finishUiStudio();else if(creative)finishCreative();else if(motion)finishMotion();else render();return;}
+  phase(docStudio?"Documentary Evidence Board 1.0 · Investigative Studio":uiStudio?"Viral UI Studio 4.0 · 21 Engines":creative?(typeof isAdaptiveJob==="function"&&isAdaptiveJob(job)?"Adaptive Visual Studio 6.2":"Dynamic Creative Studio · unique visual direction"):motion?"Motion Graphics Studio · procedural animations":"Visual profile · "+studioSummary(studioJobCfg()));
+  if(files.exists(job+"/render.status")&&["RUNNING","OK"].indexOf(files.read(job+"/render.status"))>=0){if(docStudio)finishDocStudio();else if(uiStudio)finishUiStudio();else if(creative)finishCreative();else if(motion)finishMotion();else render();return;}
   checkpoint();
   var sourcePath = job + "/article.txt", planPath = job + "/plan.json", tag = files.getName(job);
   if (!files.exists(sourcePath)) {
@@ -99,7 +98,7 @@ function pipeline(resume, topic) {
   if(!motion)handleReferenceFlow();
   checkpoint();
   if (!files.exists(planPath)) {
-    setBadge("PLAN"); phase((uiStudio?"Viral UI script & components (":motion?"Motion graphics script & choreography (":"Cinema script & captions (") + active.name + ")");
+    setBadge("PLAN"); phase((docStudio?"Documentary dossier script & exhibits (":uiStudio?"Viral UI script & components (":motion?"Motion graphics script & choreography (":"Cinema script & captions (") + active.name + ")");
     save(planPath, JSON.stringify(creative?creativeMakeScript(files.read(sourcePath),tag,resume):makePlan(files.read(sourcePath), tag, resume), null, 2));
   }
   var p = valid(files.read(planPath), tag);
@@ -108,7 +107,6 @@ function pipeline(resume, topic) {
   reviewScript(p,sourcePath);
   save(planPath,JSON.stringify(p,null,2));
   save(job+"/script.txt",p.scenes.map(function(s){return s.line;}).join("\n\n"));
-  // 1) every voiceover first, 2) narration-based reference timing, 3) timeline, 4) images per layout
   for (var i = 0; i < p.scenes.length; i++) {
     checkpoint(); var prefix = sceneBase(i);
     p.scenes[i].last = i === p.scenes.length - 1;
@@ -120,13 +118,12 @@ function pipeline(resume, topic) {
       save(prefix+".voice.sig",voiceSig);
     }
   }
+  if(docStudio){docStudioReview(p);checkpoint();finishDocStudio();return;}
   if(uiStudio){uiStudioReview(p);checkpoint();finishUiStudio();return;}
   if(creative){if(files.exists(job+"/motion_preview.status")&&files.read(job+"/motion_preview.status")==="RUNNING")creativeWait(true);var rows=creativeDesign(p);creativeReview(p,rows);checkpoint();finishCreative();return;}
   if(motion){motionReview(p);checkpoint();finishMotion();return;}
   recoverReference();
   checkpoint();
-  // Primary: set reel_start from narration timestamps after full VO (manual override preserved)
-  // Uses --audio-only timeline first so reel_start=null never hits float(None)
   applyNarrationReferenceTiming(p);
   var slots = imageSlots(p);
   for(var k=0;k<slots.length;k++){
@@ -181,7 +178,6 @@ function cardMetrics(W,H){
   var margin=Math.max(24,Math.round(Math.min(W,H)*.06));
   return {margin:margin,textWidth:Math.max(120,W-margin*2),fontSize:Math.max(28,Math.min(92,Math.round(Math.min(W,H)*.08)))};
 }
-// Headline card. Dynamic canvas: font, wrap, accent and margins scale with panel size (no cut-off).
 function textCard(scene, category, prefix) {
   var G = android.graphics, W = PANEL ? PANEL.width : 1080, H = PANEL ? PANEL.height : 1920;
   var bmp = G.Bitmap.createBitmap(W, H, G.Bitmap.Config.ARGB_8888), c = new G.Canvas(bmp);

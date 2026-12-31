@@ -55,6 +55,7 @@ function topicPrompt(topic, tag) {
     "  * visual: detailed 9:16 vertical image prompt for this scene" + STYLE + EXTRA + referencePromptHint();
 }
 function planPrompt(body, tag) {
+  if(typeof isDocStudioJob==='function'&&isDocStudioJob(job))return docStudioPrompt(body,tag);
   if(typeof isUiStudioJob==='function'&&isUiStudioJob(job))return uiStudioPrompt(body,tag);
   if(typeof isCreativeJob==='function'&&isCreativeJob(job))return creativeScriptPrompt(body,tag);
   if(typeof isMotionJob==='function'&&isMotionJob(job))return motionPrompt(body,tag);
@@ -79,19 +80,16 @@ function planPrompt(body, tag) {
     "  * visual: High-end studio-level 9:16 vertical photorealistic visual prompt directly depicting the exact topic, brand, app UI, product, logo, or real-world scene from the article. Match the lighting and color palette naturally to the topic (e.g., clean bright modern studio/daylight for tech, apps, lifestyle, finance; crisp editorial daylight for general news; dramatic lighting ONLY for crime/thriller). Allow authentic brands, logos, interfaces, and recognizable visual details so every frame is 100% relatable.\n" +
     "Preserve factual accuracy and uncertainty without sounding robotic. No markdown or extra text. ARTICLE BEGINS\n" + body + "\nARTICLE ENDS" + STYLE + EXTRA + referencePromptHint() + photoStyle();
 }
-// Read both text and content description: Gemini may put JSON in text while
-// the accessibility description only contains a short generic label.
 function planNodeText(list){
   var arr=[];
   list.forEach(function(n){
-    if(/EditText$/.test(videoClass(n)))return; // never parse the unsent composer
+    if(/EditText$/.test(videoClass(n)))return;
     videoWords(n).forEach(function(t){if(t&&t!==arr[arr.length-1])arr.push(t);});
   });
   return arr;
 }
 function readPlan(arr,tag,accept){
   accept=accept||function(raw){return valid(raw,tag);};
-  // Only attempt actual response candidates, not each of hundreds of controls.
   for(var i=arr.length-1;i>=0;i--){
     var raw=String(arr[i]||"");
     if(raw.indexOf(String(tag))<0||raw.indexOf("scenes")<0)continue;
@@ -113,8 +111,6 @@ function planScrollLatest(list){
   var arrow=videoFindNamed(list,/^(scroll to (?:the )?(?:bottom|latest|end)|jump to (?:the )?(?:bottom|latest|end)|go to (?:the )?(?:bottom|latest)|scroll to latest message|jump to latest message|scroll to end of conversation)$/i,
     /(?:^|\/)(?:scroll_to_bottom|jump_to_bottom|scroll_to_latest|jump_to_latest|scroll_to_end|down_arrow)(?:_?button|_?btn)?$/i);
   if(arrow&&tap(arrow))return true;
-  // Unlabelled arrow: only scroll a real selected-provider scroll container.
-  // No guessed coordinates, global swipes, or taps on background apps.
   var best=null,area=0;
   list.forEach(function(n){
     try{
@@ -149,8 +145,6 @@ function planReadResponse(tag,timeout,accept,rawPath){
         var p=readPlan(arr,tag,accept);
         if(p){log("Script JSON accepted from AI response");return p;}
       }
-      // Copy may update the clipboard asynchronously. Always validate the full
-      // matching job object; never accept another app/job's clipboard content.
       if(copied){
         var clip=videoClipboard();
         if(clip!==lastClipboard){lastClipboard=clip;if(planResponseVisible(clip,tag)&&clip.length>seen.length)seen=clip;var c=accept(clip);if(c){log("Script JSON accepted from provider Copy");return c;}}
@@ -161,8 +155,6 @@ function planReadResponse(tag,timeout,accept,rawPath){
       var complete=!!copy||visible.some(function(n){return videoWords(n).some(function(v){return /^(good response|bad response|like response|dislike response|thumbs up|thumbs down|read aloud|regenerate response|try again)$/i.test(v);});});
       if(generating){idleSince=0;doneAt=0;tries=0;}
       else {
-        // A Copy control is strong completion evidence. A stable partial JSON
-        // plus no Stop control is weaker evidence, so allow extra time.
         if(complete&&!doneAt)doneAt=now;
         var ready=complete||!!idleSince||((hasResponse||seen)&&now-changedAt>=5500);
         if(ready){
@@ -173,8 +165,6 @@ function planReadResponse(tag,timeout,accept,rawPath){
             if(copy&&(tries%2===1||!seen)&&tap(copy)){copied=true;sleep(350);var q=accept(videoClipboard());if(q){log("Script JSON accepted from provider Copy");return q;}}
             else if(hasResponse||seen||complete)planScrollLatest(visible);
           }
-          // Stop passive polling when complete output is visible but inaccessible.
-          // Keep long-generation timeout for providers that are still streaming.
           if((now-idleSince>=24000&&now-changedAt>=4500)||(doneAt&&now-doneAt>=35000))return null;
         }else idleSince=0;
       }
@@ -191,8 +181,6 @@ function planSavedResponse(tag){
 }
 function makePlan(body,tag,resume){
   var record=job+"/plan_request.json",p=null;
-  // Resume must recover the already-generated response before opening a new
-  // chat. Also handles older pending jobs created before request tracking.
   if(resume||files.exists(record)){
     p=planSavedResponse(tag);if(p){log("Recovered saved script JSON");return p;}
     if(!providerAvailable())try{ensureProviderWindow();}catch(e){checkpoint();}

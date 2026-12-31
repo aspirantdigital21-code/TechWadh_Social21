@@ -232,12 +232,12 @@ function imageModeMenu() {
 }
 
 function configureNewJob(motion){
-  var uiStudio=motion==="ui_studio",adaptive=motion==="adaptive",creative=motion==="creative"||adaptive;
+  var docStudio=motion==="doc_studio",uiStudio=motion==="ui_studio",adaptive=motion==="adaptive",creative=motion==="creative"||adaptive;
   var last=readJson(C.root+"/assets/last_job.json",{}), cfg={length:LENGTHS[last.length_index==null?1:last.length_index]||LENGTHS[1],provider:PROVIDERS[last.provider]?last.provider:"chatgpt",reference_mode:readJson(C.root+"/assets/reference_mode.json",{mode:"auto"}).mode,provider_window:last.provider_window==="full"?"full":"floating"};
   if(creative){cfg.creative_method="app";cfg.creative_bgm=false;cfg.creative_sfx=true;if(adaptive)cfg.adaptive_media=false;}
   while(true){
     var voice=loadVoiceCfg(), image=loadImgCfg();
-    var c=sheet(uiStudio?"Viral UI Studio — review settings":adaptive?"Adaptive Visual Studio — settings":creative?"Dynamic Creative Studio — settings":motion?"Motion Graphics — review settings":"New reel — review settings",["Duration: ~"+cfg.length.sec+"s / "+cfg.length.scenes+" scenes","Provider: "+PROVIDERS[cfg.provider].name,(creative?"Art direction: "+(cfg.creative_method==="api"?"Gemini API":"Selected AI app"):motion?"Visuals: animated graphics (local)":"Images: "+image.mode),"Voice: "+voice.engine+" · "+(voice.engine==="sarvam"?voice.sarvam_speaker:voice.engine==="edge"?voice.edge_voice:voice.engine==="elevenlabs"?voice.elevenlabs_voice:"Android Hindi")+" · "+voice.voice_speed+"×",(creative?(adaptive?"Media: "+(cfg.adaptive_media?"AI illustrations allowed":"Vector only")+" · ":"")+"Audio assets: "+(cfg.creative_bgm?"BGM on":"BGM off")+" / "+(cfg.creative_sfx?"SFX on":"SFX off"):motion?"Reference: off (motion graphics)":"Reference: "+cfg.reference_mode),"Provider window: "+(cfg.provider_window==="floating"?"Automatic floating":"Normal/full screen"),"Start with these settings","Studio approval / intro: "+studioSummary(studioDefaults())]);
+    var c=sheet(docStudio?"Documentary Evidence Board — settings":uiStudio?"Viral UI Studio 4.0 — settings":adaptive?"Adaptive Visual Studio — settings":creative?"Dynamic Creative Studio — settings":motion?"Motion Graphics — review settings":"New reel — review settings",["Duration: ~"+cfg.length.sec+"s / "+cfg.length.scenes+" scenes","Provider: "+PROVIDERS[cfg.provider].name,(creative?"Art direction: "+(cfg.creative_method==="api"?"Gemini API":"Selected AI app"):motion?"Visuals: animated graphics (local)":"Images: "+image.mode),"Voice: "+voice.engine+" · "+(voice.engine==="sarvam"?voice.sarvam_speaker:voice.engine==="edge"?voice.edge_voice:voice.engine==="elevenlabs"?voice.elevenlabs_voice:"Android Hindi")+" · "+voice.voice_speed+"×",(creative?(adaptive?"Media: "+(cfg.adaptive_media?"AI illustrations allowed":"Vector only")+" · ":"")+"Audio assets: "+(cfg.creative_bgm?"BGM on":"BGM off")+" / "+(cfg.creative_sfx?"SFX on":"SFX off"):motion?"Reference: off (motion graphics)":"Reference: "+cfg.reference_mode),"Provider window: "+(cfg.provider_window==="floating"?"Automatic floating":"Normal/full screen"),"Start with these settings","Studio approval / intro: "+studioSummary(studioDefaults())]);
     if(c<0)return null;
     if(c===0){var i=sheet("Target duration",LENGTHS.map(function(l){return "~"+l.sec+"s · "+l.scenes+" scenes";}));if(i>=0)cfg.length=LENGTHS[i];}
     if(c===1){var p=sheet("Provider",["ChatGPT","Gemini"]);if(p>=0)cfg.provider=p===0?"chatgpt":"gemini";}
@@ -262,11 +262,8 @@ function snapshotJob(cfg){
   save(job+"/job_settings.json",JSON.stringify(cfg,null,2));
 }
 
-// 5.1.8 — explicit Studio profile; old independent smart/intro flags migrate together.
-// Legacy jobs have no studio key: preserve their classic layout and approval flow.
 function normalizeStudioCfg(raw,legacy){
   raw=raw&&typeof raw==="object"?raw:{};
-  // A 5.1.6 record with no explicit profile is upgraded to Premium. Only pre-Studio jobs stay classic.
   var profile=raw.profile==="classic"||raw.profile==="premium"?raw.profile:(legacy?"classic":"premium");
   return {profile:profile,script_approval:raw.script_approval!==false,scene_approval:raw.scene_approval!==false,
     timeline_approval:raw.timeline_approval!==false,
