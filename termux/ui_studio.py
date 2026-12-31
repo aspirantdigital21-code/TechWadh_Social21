@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Viral UI Studio 2.1 (InfoReel Phone-Native SaaS/UI Explainer Engine).
+"""Viral UI Studio 3.0 (120+ Themes · 14 Concept Engines · Multi-Transition).
 
-100% phone-native Pillow + FFmpeg renderer designed for Apple/SaaS-style
-interactive UI explainers:
-- Bright sky-blue/white cached bokeh background + soft Gaussian drop-shadow cards
-- Validated font loader (never falls back to 10px bitmap on corrupt/HTML files)
-- Crisp vector icons (checkmarks, crosses, connectors) — zero missing glyph boxes
-- Reference-style bold Roman Hinglish word-highlight captions with crisp white halo
-- Smooth slide-fade transitions, top progress HUD, eased cursor + click ripple
-- 9 interactive scene templates + fast phone-safe FFmpeg encoding (-preset veryfast)
-- Full InfoReel --job mode synced to per-scene TTS audio + synthesized UI SFX
+100% phone-native Pillow + FFmpeg renderer:
+- 120 contrast-verified themes across 10 concept families (termux/ui_themes.py)
+- Anti-repeat history ledger (tracks last 40 reels so consecutive videos stay fresh)
+- 14 distinct concept scene engines:
+    SaaS/App: hero_metrics, app_search, form_create, connect_modal,
+              prompt_copy, chat_demo, comparison_split, feature_cards, viral_cta
+    Non-SaaS: kinetic_hook, lockscreen_alerts, code_terminal,
+              editorial_quote, step_timeline
+- 5 transitions (slide_left, slide_up, zoom_punch, crossfade, hard_cut)
+- 4 caption styles (floating_halo, highlight_bar, pill_box, minimal_clean)
+- Zero caption ghosting (captions rendered AFTER transition blend)
+- Validated font loader + crisp vector icons + fast phone-safe FFmpeg encoding
 """
 
 from __future__ import annotations
@@ -27,32 +30,14 @@ from typing import Any
 
 from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-VERSION = "2.0.0"
+import ui_themes
+
+VERSION = "3.0.0"
 W, H = 720, 1280
 OUT_W, OUT_H = 1080, 1920
 FPS = 25
-TRANS_FRAMES = 6  # ~0.24s crisp slide-fade transition between scenes
+TRANS_FRAMES = 6  # ~0.24s crisp transition between scenes
 LANCZOS = getattr(Image, "Resampling", Image).LANCZOS
-
-# Palette — Apple / SaaS Light Aesthetic
-BG_TOP = (232, 243, 255)
-BG_MID = (246, 250, 255)
-BG_BOT = (255, 255, 255)
-TEXT_DARK = (15, 23, 42)      # Slate 900
-TEXT_MUTED = (100, 116, 139)  # Slate 500
-TEXT_LIGHT = (148, 163, 184)  # Slate 400
-BORDER = (226, 232, 240)      # Slate 200
-SURFACE_SUB = (248, 250, 252) # Slate 50
-BLUE = (37, 99, 235)          # Blue 600
-BLUE_SOFT = (219, 234, 254)   # Blue 100
-GREEN = (16, 185, 129)        # Emerald 500
-GREEN_SOFT = (209, 250, 229)  # Emerald 100
-RED = (239, 68, 68)
-RED_SOFT = (254, 226, 226)
-AMBER = (245, 158, 11)
-AMBER_SOFT = (254, 243, 199)
-PURPLE = (124, 58, 237)
-PURPLE_SOFT = (237, 233, 254)
 
 # ---------------------------------------------------------------------------
 # Easing & utility helpers
@@ -146,6 +131,12 @@ def _discover_fonts() -> dict[str, str | None]:
         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
         Path("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"),
     ]
+    candidates_mono = [
+        Path("/system/fonts/DroidSansMono.ttf"),
+        Path("/system/fonts/RobotoMono-Regular.ttf"),
+        Path("/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSansMono.ttf"),
+        Path("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf"),
+    ]
     candidates_hi = [
         home / ".newsreel/fonts/NotoSansDevanagari-Bold.ttf",
         Path("/system/fonts/NotoSansDevanagari-Bold.ttf"),
@@ -169,15 +160,15 @@ def _discover_fonts() -> dict[str, str | None]:
     reg = pick(candidates_reg)
     bold = pick(candidates_bold) or reg
     med = pick(candidates_med) or bold or reg
+    mono = pick(candidates_mono) or reg
     hi = pick(candidates_hi) or bold
-    _FONT_PATHS = {"reg": reg, "med": med, "bold": bold, "hi": hi}
+    _FONT_PATHS = {"reg": reg, "med": med, "bold": bold, "mono": mono, "hi": hi}
     return _FONT_PATHS
 
 def _has_devanagari(text: str) -> bool:
     return any("\u0900" <= ch <= "\u097f" for ch in text)
 
 def _clean_glyphs(text: str) -> str:
-    """Strip glyphs that commonly render as missing tofu boxes on Android fonts."""
     s = str(text or "")
     s = s.replace("✓", "").replace("✔", "").replace("✕", "x").replace("✖", "x")
     s = s.replace("→", "->").replace("•", "-")
@@ -240,80 +231,111 @@ def fit_text(draw: ImageDraw.ImageDraw, text: str, weight: str, max_size: int, m
     return s, f
 
 # ---------------------------------------------------------------------------
-# Vector Icon Primitives (zero font dependency, always razor sharp)
+# Vector Icon Primitives
 # ---------------------------------------------------------------------------
 
 def draw_check_icon(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int = 12, color: tuple[int, int, int] = (255, 255, 255), width: int = 3) -> None:
     s = size
     draw.line([(cx - int(s * 0.55), cy), (cx - int(s * 0.12), cy + int(s * 0.45)), (cx + int(s * 0.62), cy - int(s * 0.45))], fill=(*color, 255), width=width, joint="curve")
 
-def draw_cross_icon(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int = 10, color: tuple[int, int, int] = RED, width: int = 3) -> None:
+def draw_cross_icon(draw: ImageDraw.ImageDraw, cx: int, cy: int, size: int = 10, color: tuple[int, int, int] = (239, 68, 68), width: int = 3) -> None:
     r = size // 2
     draw.line([(cx - r, cy - r), (cx + r, cy + r)], fill=(*color, 255), width=width)
     draw.line([(cx + r, cy - r), (cx - r, cy + r)], fill=(*color, 255), width=width)
 
 # ---------------------------------------------------------------------------
-# Visual primitives (Cached Bokeh BG, Soft Shadow Cards, Chrome, Cursor, Toast)
+# Theme-Aware Background & Card Primitives (Cached per theme)
 # ---------------------------------------------------------------------------
 
-_STATIC_BG: Image.Image | None = None
+_BG_CACHE: dict[str, Image.Image] = {}
+_CARD_SHADOW_CACHE: dict[tuple[int, int, int, int], Image.Image] = {}
 
-def make_bg_frame(global_t: float = 0.0) -> Image.Image:
-    global _STATIC_BG
-    if _STATIC_BG is None:
-        bg = Image.new("RGBA", (W, H), (*BG_BOT, 255))
-        draw = ImageDraw.Draw(bg)
-        for y in range(H):
-            f = y / (H - 1)
-            if f < 0.55:
-                k = f / 0.55
-                col = tuple(int(lerp(BG_TOP[i], BG_MID[i], k)) for i in range(3))
-            else:
-                k = (f - 0.55) / 0.45
-                col = tuple(int(lerp(BG_MID[i], BG_BOT[i], k)) for i in range(3))
-            draw.line([(0, y), (W, y)], fill=(*col, 255))
+def make_bg_frame(theme: dict[str, Any]) -> Image.Image:
+    tid = theme["id"]
+    if tid in _BG_CACHE:
+        return _BG_CACHE[tid].copy()
 
-        orbs = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        od = ImageDraw.Draw(orbs)
-        od.ellipse((-120, -100, 380, 400), fill=(186, 230, 253, 128))
-        od.ellipse((420, 60, 860, 500), fill=(199, 210, 254, 100))
-        od.ellipse((-80, 680, 340, 1100), fill=(167, 243, 208, 76))
-        od.ellipse((380, 760, 840, 1220), fill=(191, 219, 254, 110))
-        orbs = orbs.filter(ImageFilter.GaussianBlur(radius=62))
-        bg = Image.alpha_composite(bg, orbs)
+    bg_top, bg_mid, bg_bot = theme["bg_top"], theme["bg_mid"], theme["bg_bot"]
+    bg = Image.new("RGBA", (W, H), (*bg_bot, 255))
+    draw = ImageDraw.Draw(bg)
+    for y in range(H):
+        f = y / (H - 1)
+        if f < 0.55:
+            k = f / 0.55
+            col = tuple(int(lerp(bg_top[i], bg_mid[i], k)) for i in range(3))
+        else:
+            k = (f - 0.55) / 0.45
+            col = tuple(int(lerp(bg_mid[i], bg_bot[i], k)) for i in range(3))
+        draw.line([(0, y), (W, y)], fill=(*col, 255))
 
-        grid = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-        gd = ImageDraw.Draw(grid)
+    # Soft bokeh orbs
+    orbs = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    od = ImageDraw.Draw(orbs)
+    oc = theme["orbs"]
+    od.ellipse((-120, -100, 380, 400), fill=tuple(oc[0]))
+    od.ellipse((420, 60, 860, 500), fill=tuple(oc[1]))
+    od.ellipse((-80, 680, 340, 1100), fill=tuple(oc[2]))
+    od.ellipse((380, 760, 840, 1220), fill=tuple(oc[3]))
+    orbs = orbs.filter(ImageFilter.GaussianBlur(radius=64))
+    bg = Image.alpha_composite(bg, orbs)
+
+    # Theme-specific subtle texture overlay
+    tex = theme.get("texture", "bokeh_dots")
+    ov = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    td = ImageDraw.Draw(ov)
+    line_col = (255, 255, 255, 20) if theme["mode"] == "dark" else (148, 163, 184, 34)
+    if tex == "bokeh_dots":
         for gx in range(28, W, 36):
             for gy in range(28, H, 36):
-                gd.ellipse((gx - 1, gy - 1, gx + 1, gy + 1), fill=(148, 163, 184, 34))
-        _STATIC_BG = Image.alpha_composite(bg, grid)
-    return _STATIC_BG.copy()
+                td.ellipse((gx - 1, gy - 1, gx + 1, gy + 1), fill=line_col)
+    elif tex == "blueprint_grid":
+        for gx in range(0, W, 48):
+            td.line([(gx, 0), (gx, H)], fill=line_col, width=1)
+        for gy in range(0, H, 48):
+            td.line([(0, gy), (W, gy)], fill=line_col, width=1)
+    elif tex == "diagonal_mesh":
+        for offset in range(-H, W + H, 64):
+            td.line([(offset, 0), (offset + H, H)], fill=line_col, width=1)
+    bg = Image.alpha_composite(bg, ov)
 
-_CARD_SHADOW_CACHE: dict[tuple[int, int, int, int], Image.Image] = {}
+    if len(_BG_CACHE) > 4:
+        _BG_CACHE.clear()
+    _BG_CACHE[tid] = bg
+    return bg.copy()
 
 def paste_card(
     canvas: Image.Image,
+    theme: dict[str, Any],
     x: int,
     y: int,
     w: int,
     h: int,
-    radius: int = 28,
-    fill: tuple[int, int, int] = (255, 255, 255),
-    border: tuple[int, int, int] | None = BORDER,
-    shadow_alpha: int = 34,
+    radius: int | None = None,
+    fill: tuple[int, int, int] | None = None,
+    border: tuple[int, int, int] | None = None,
+    force_border: bool = True,
 ) -> None:
+    r = theme.get("card_radius", 28) if radius is None else radius
+    c_fill = theme["card_bg"] if fill is None else fill
+    c_border = theme["border"] if (border is None and force_border) else border
+    style = theme.get("card_style", "elevated")
+    sh_alpha = theme.get("shadow_alpha", 34)
+
+    if style == "brutal":
+        # Crisp neo-brutalist offset solid shadow
+        d = ImageDraw.Draw(canvas)
+        sh_col = (0, 0, 0, 120) if theme["mode"] == "dark" else (15, 23, 42, 46)
+        d.rounded_rectangle((x + 8, y + 10, x + w + 8, y + h + 10), radius=r, fill=sh_col)
+        d.rounded_rectangle((x, y, x + w, y + h), radius=r, fill=(*c_fill, 255), outline=(*(c_border or theme["border"]), 255), width=3)
+        return
+
     pad = 36
-    key = (w, h, radius, shadow_alpha)
+    key = (w, h, r, sh_alpha)
     sh = _CARD_SHADOW_CACHE.get(key)
     if sh is None:
         sh = Image.new("RGBA", (w + pad * 2, h + pad * 2), (0, 0, 0, 0))
         sd = ImageDraw.Draw(sh)
-        sd.rounded_rectangle(
-            (pad, pad + 10, pad + w, pad + h + 10),
-            radius=radius,
-            fill=(15, 23, 42, shadow_alpha),
-        )
+        sd.rounded_rectangle((pad, pad + 10, pad + w, pad + h + 10), radius=r, fill=(0, 0, 0, sh_alpha))
         sh = sh.filter(ImageFilter.GaussianBlur(radius=16))
         if len(_CARD_SHADOW_CACHE) > 64:
             _CARD_SHADOW_CACHE.clear()
@@ -321,13 +343,8 @@ def paste_card(
 
     canvas.alpha_composite(sh, (x - pad, y - pad))
     draw = ImageDraw.Draw(canvas)
-    draw.rounded_rectangle(
-        (x, y, x + w, y + h),
-        radius=radius,
-        fill=(*fill, 255),
-        outline=(*border, 255) if border else None,
-        width=2 if border else 0,
-    )
+    bw = 2 if (c_border and style != "bordered") else (3 if c_border else 0)
+    draw.rounded_rectangle((x, y, x + w, y + h), radius=r, fill=(*c_fill, 255), outline=(*c_border, 255) if c_border else None, width=bw)
 
 def draw_pill(
     draw: ImageDraw.ImageDraw,
@@ -356,6 +373,10 @@ def draw_pill(
     draw.text((tx, y + pad_y - 2), clean, font=f, fill=(*fg, 255))
     return pw, ph
 
+def _btn_fg(bg: tuple[int, int, int]) -> tuple[int, int, int]:
+    lum = 0.299 * bg[0] + 0.587 * bg[1] + 0.114 * bg[2]
+    return (15, 23, 42) if lum > 175 else (255, 255, 255)
+
 def draw_button(
     draw: ImageDraw.ImageDraw,
     cx: int,
@@ -364,7 +385,7 @@ def draw_button(
     h: int,
     label: str,
     bg: tuple[int, int, int],
-    fg: tuple[int, int, int] = (255, 255, 255),
+    fg: tuple[int, int, int] | None = None,
     scale: float = 1.0,
     radius: int = 16,
     font_size: int = 24,
@@ -373,6 +394,7 @@ def draw_button(
     raw_lbl = str(label or "")
     has_check = checked or raw_lbl.strip().startswith(("✓", "✔"))
     clean_lbl = _clean_glyphs(raw_lbl)
+    c_fg = _btn_fg(bg) if fg is None else fg
     sw, sh = int(w * scale), int(h * scale)
     x0, y0 = cx - sw // 2, cy - sh // 2
     x1, y1 = x0 + sw, y0 + sh
@@ -384,107 +406,116 @@ def draw_button(
     total_w = tw + icon_space
     tx = cx - total_w // 2
     if has_check:
-        draw_check_icon(draw, tx + 9, cy, size=11, color=fg, width=3)
+        draw_check_icon(draw, tx + 9, cy, size=11, color=c_fg, width=3)
         tx += icon_space
-    draw.text((tx, cy - th // 2 - 2), lbl, font=f, fill=(*fg, 255))
+    draw.text((tx, cy - th // 2 - 2), lbl, font=f, fill=(*c_fg, 255))
     return x0, y0, x1, y1
 
-def draw_cursor(canvas: Image.Image, x: float, y: float, click_t: float = -1.0) -> None:
+def draw_cursor(canvas: Image.Image, theme: dict[str, Any], x: float, y: float, click_t: float = -1.0) -> None:
     overlay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     od = ImageDraw.Draw(overlay)
+    acc = theme["accent"]
 
     if 0.0 <= click_t <= 1.0:
         r = int(lerp(8, 54, ease_out_cubic(click_t)))
-        alpha = int(lerp(185, 0, click_t))
-        od.ellipse((x - r, y - r, x + r, y + r), outline=(*BLUE, alpha), width=4)
+        alpha = int(lerp(195, 0, click_t))
+        od.ellipse((x - r, y - r, x + r, y + r), outline=(*acc, alpha), width=4)
         r2 = int(lerp(4, 30, ease_out_cubic(click_t)))
-        od.ellipse((x - r2, y - r2, x + r2, y + r2), fill=(*BLUE, alpha // 4))
+        od.ellipse((x - r2, y - r2, x + r2, y + r2), fill=(*acc, alpha // 4))
 
     press = 0.84 if 0.0 <= click_t <= 0.25 else 1.0
     pts = [(0, 0), (0, 34), (9, 26), (16, 39), (21, 36), (14, 24), (26, 23)]
     scaled = [(x + px * press, y + py * press) for px, py in pts]
     shadow_pts = [(px + 2, py + 4) for px, py in scaled]
-    od.polygon(shadow_pts, fill=(15, 23, 42, 72))
+    od.polygon(shadow_pts, fill=(0, 0, 0, 80))
+    fill_c = (255, 255, 255, 255) if theme["mode"] == "dark" else (15, 23, 42, 255)
+    out_c = (15, 23, 42, 255) if theme["mode"] == "dark" else (255, 255, 255, 255)
     for i in range(len(scaled)):
-        od.line([scaled[i], scaled[(i + 1) % len(scaled)]], fill=(255, 255, 255, 255), width=3)
-    od.polygon(scaled, fill=(15, 23, 42, 255))
+        od.line([scaled[i], scaled[(i + 1) % len(scaled)]], fill=out_c, width=3)
+    od.polygon(scaled, fill=fill_c)
     canvas.alpha_composite(overlay)
 
-def draw_toast(canvas: Image.Image, text: str, t_show: float) -> None:
+def draw_toast(canvas: Image.Image, theme: dict[str, Any], text: str, t_show: float) -> None:
     if t_show <= 0.0:
         return
     k = ease_out_back(clamp(t_show))
     w, h = 456, 66
     x = (W - w) // 2
     y = int(lerp(-90, 92, k))
-    paste_card(canvas, x, y, w, h, radius=33, fill=(15, 23, 42), border=None, shadow_alpha=58)
+    t_bg = (248, 250, 252) if theme["mode"] == "dark" else (15, 23, 42)
+    t_fg = (15, 23, 42) if theme["mode"] == "dark" else (255, 255, 255)
+    paste_card(canvas, theme, x, y, w, h, radius=33, fill=t_bg, border=None, force_border=False)
     d = ImageDraw.Draw(canvas)
     cx, cy = x + 36, y + h // 2
-    d.ellipse((cx - 16, cy - 16, cx + 16, cy + 16), fill=(*GREEN, 255))
-    draw_check_icon(d, cx, cy, size=11, color=(255, 255, 255), width=3)
+    d.ellipse((cx - 16, cy - 16, cx + 16, cy + 16), fill=(*theme["good"], 255))
+    draw_check_icon(d, cx, cy, size=11, color=_btn_fg(theme["good"]), width=3)
     lbl, f = fit_text(d, text, "bold", 21, 16, w - 90)
     _, th = text_size(d, lbl, f)
-    d.text((x + 66, y + (h - th) // 2 - 2), lbl, font=f, fill=(255, 255, 255, 255))
+    d.text((x + 66, y + (h - th) // 2 - 2), lbl, font=f, fill=(*t_fg, 255))
 
-def draw_window_chrome(draw: ImageDraw.ImageDraw, x: int, y: int, w: int, title: str) -> None:
-    draw.rounded_rectangle((x, y, x + w, y + 54), radius=26, fill=(248, 250, 252, 255))
-    draw.rectangle((x, y + 28, x + w, y + 54), fill=(248, 250, 252, 255))
-    draw.line([(x, y + 54), (x + w, y + 54)], fill=(*BORDER, 255), width=2)
+def draw_window_chrome(draw: ImageDraw.ImageDraw, theme: dict[str, Any], x: int, y: int, w: int, title: str) -> None:
+    r = theme.get("card_radius", 26)
+    draw.rounded_rectangle((x, y, x + w, y + 54), radius=r, fill=(*theme["surface_sub"], 255))
+    draw.rectangle((x, y + 28, x + w, y + 54), fill=(*theme["surface_sub"], 255))
+    draw.line([(x, y + 54), (x + w, y + 54)], fill=(*theme["border"], 255), width=2)
     for i, col in enumerate(((255, 95, 86), (255, 189, 46), (39, 201, 63))):
         cx, cy = x + 28 + i * 24, y + 27
         draw.ellipse((cx - 7, cy - 7, cx + 7, cy + 7), fill=(*col, 255))
     lbl, f = fit_text(draw, title, "med", 19, 15, w - 210)
     tw, th = text_size(draw, lbl, f)
-    draw.text((x + (w - tw) // 2, y + (54 - th) // 2 - 2), lbl, font=f, fill=(*TEXT_MUTED, 255))
+    draw.text((x + (w - tw) // 2, y + (54 - th) // 2 - 2), lbl, font=f, fill=(*theme["text_muted"], 255))
 
 def draw_typing_text(
     draw: ImageDraw.ImageDraw,
+    theme: dict[str, Any],
     x: int,
     y: int,
     full_text: str,
     t_type: float,
     font: Any,
-    color: tuple[int, int, int] = TEXT_DARK,
+    color: tuple[int, int, int] | None = None,
     placeholder: str = "",
     show_caret: bool = True,
     frame_idx: int = 0,
     max_w: int = 500,
 ) -> None:
     clean = _clean_glyphs(full_text)
+    fg = theme["text_dark"] if color is None else color
     if t_type <= 0.0 and placeholder:
-        draw.text((x, y), placeholder, font=font, fill=(*TEXT_LIGHT, 255))
+        draw.text((x, y), placeholder, font=font, fill=(*theme["text_light"], 255))
         return
     n = int(round(len(clean) * clamp(t_type)))
     shown = clean[:n]
     while len(shown) > 3 and text_size(draw, shown, font)[0] > max_w:
         shown = shown[1:]
-    draw.text((x, y), shown, font=font, fill=(*color, 255))
+    draw.text((x, y), shown, font=font, fill=(*fg, 255))
     if show_caret and 0.0 < t_type < 1.05 and (frame_idx // 7) % 2 == 0:
         tw, th = text_size(draw, shown, font)
         cx = x + tw + 3
-        draw.line([(cx, y + 2), (cx, y + max(22, th + 2))], fill=(*BLUE, 255), width=3)
+        draw.line([(cx, y + 2), (cx, y + max(22, th + 2))], fill=(*theme["accent"], 255), width=3)
 
-def draw_hud(canvas: Image.Image, overall_p: float, scene_idx: int, total_scenes: int, handle: str = "") -> None:
+def draw_hud(canvas: Image.Image, theme: dict[str, Any], overall_p: float, scene_idx: int, total_scenes: int, handle: str = "") -> None:
     d = ImageDraw.Draw(canvas)
     bar_x, bar_y, bar_w, bar_h = 46, 36, W - 92, 6
-    d.rounded_rectangle((bar_x, bar_y, bar_x + bar_w, bar_y + bar_h), radius=3, fill=(203, 213, 225, 190))
+    track_c = (255, 255, 255, 42) if theme["mode"] == "dark" else (203, 213, 225, 190)
+    d.rounded_rectangle((bar_x, bar_y, bar_x + bar_w, bar_y + bar_h), radius=3, fill=track_c)
     fill_w = max(8, int(bar_w * clamp(overall_p)))
-    d.rounded_rectangle((bar_x, bar_y, bar_x + fill_w, bar_y + bar_h), radius=3, fill=(*BLUE, 255))
+    d.rounded_rectangle((bar_x, bar_y, bar_x + fill_w, bar_y + bar_h), radius=3, fill=(*theme["accent"], 255))
 
     step_txt = f"{scene_idx + 1:02d} / {total_scenes:02d}"
-    draw_pill(d, 46, 54, step_txt, (255, 255, 255), TEXT_MUTED, font_size=15, pad_x=12, pad_y=5)
+    draw_pill(d, 46, 54, step_txt, theme["card_bg"], theme["text_muted"], font_size=15, pad_x=12, pad_y=5)
 
     if handle:
         h_clean = _clean_glyphs(handle)
         f = get_font("bold", 17, h_clean)
         tw, _ = text_size(d, h_clean, f)
-        d.text((W - 46 - tw, 58), h_clean, font=f, fill=(*TEXT_MUTED, 220))
+        d.text((W - 46 - tw, 58), h_clean, font=f, fill=(*theme["text_muted"], 220))
 
 # ---------------------------------------------------------------------------
-# Reference-Style Floating Bold Roman Hinglish Captions (crisp white halo, no box)
+# 4 Caption Styles (Drawn AFTER transition blend -> zero caption ghosting!)
 # ---------------------------------------------------------------------------
 
-def draw_captions(canvas: Image.Image, caption_text: str, t_norm: float) -> None:
+def draw_captions(canvas: Image.Image, theme: dict[str, Any], caption_text: str, t_norm: float) -> None:
     words = [w for w in _clean_glyphs(caption_text).split() if w]
     if not words:
         return
@@ -510,12 +541,25 @@ def draw_captions(canvas: Image.Image, caption_text: str, t_norm: float) -> None
     d = ImageDraw.Draw(canvas)
     for sz in (46, 44, 42, 38, 34, 30):
         ft = get_font("bold", sz, sample)
-        if all(text_size(d, " ".join(ln), ft)[0] <= 630 for ln in lines):
+        if all(text_size(d, " ".join(ln), ft)[0] <= 624 for ln in lines):
             f_size = sz
             break
     f = get_font("bold", f_size, sample)
-    line_h = int(f_size * 1.34)
-    base_y = 1044 if len(lines) == 2 else 1074
+    line_h = int(f_size * 1.38)
+    base_y = 1042 if len(lines) == 2 else 1072
+    style = theme.get("caption_style", "floating_halo")
+    is_dark = theme["mode"] == "dark"
+    halo = (10, 14, 24, 240) if is_dark else (255, 255, 255, 245)
+
+    if style == "pill_box":
+        max_lw = max(text_size(d, " ".join(ln), f)[0] for ln in lines)
+        bx0, by0 = (W - max_lw) // 2 - 26, base_y - 14
+        bx1, by1 = (W + max_lw) // 2 + 26, base_y + len(lines) * line_h + 6
+        back = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        bd = ImageDraw.Draw(back)
+        bd.rounded_rectangle((bx0, by0, bx1, by1), radius=24, fill=(*theme["card_bg"], 232), outline=(*theme["border"], 220), width=2)
+        canvas.alpha_composite(back)
+        d = ImageDraw.Draw(canvas)
 
     for li, ln in enumerate(lines):
         full_line = " ".join(ln)
@@ -524,25 +568,272 @@ def draw_captions(canvas: Image.Image, caption_text: str, t_norm: float) -> None
         cy = base_y + li * line_h
         for wi, word in enumerate(ln):
             is_active = (offsets[li] + wi) == active_in_chunk
-            col = BLUE if is_active else TEXT_DARK
-            # Subtle soft drop shadow + crisp white halo for floating reference look
-            d.text((cx, cy + 3), word, font=f, fill=(15, 23, 42, 42))
-            d.text(
-                (cx, cy),
-                word,
-                font=f,
-                fill=(*col, 255),
-                stroke_width=5,
-                stroke_fill=(255, 255, 255, 245),
-            )
+            ww_word, wh_word = text_size(d, word, f)
+            if style == "highlight_bar" and is_active:
+                d.rounded_rectangle((cx - 8, cy - 2, cx + ww_word + 8, cy + wh_word + 8), radius=12, fill=(*theme["accent"], 255))
+                d.text((cx, cy), word, font=f, fill=(*_btn_fg(theme["accent"]), 255))
+            elif style in ("pill_box", "minimal_clean"):
+                col = theme["accent"] if is_active else theme["text_dark"]
+                if style == "minimal_clean":
+                    d.text((cx, cy + 2), word, font=f, fill=(0, 0, 0, 60))
+                d.text((cx, cy), word, font=f, fill=(*col, 255))
+            else:  # floating_halo
+                col = theme["accent"] if is_active else theme["text_dark"]
+                d.text((cx, cy + 3), word, font=f, fill=(0, 0, 0, 48))
+                d.text((cx, cy), word, font=f, fill=(*col, 255), stroke_width=5, stroke_fill=halo)
             ww, _ = text_size(d, word + " ", f)
             cx += ww
 
 # ---------------------------------------------------------------------------
-# 9 Interactive UI Scene Renderers
+# 5 NEW Non-SaaS Concept Engines (Kinetic, Lockscreen, Terminal, Quote, Timeline)
 # ---------------------------------------------------------------------------
 
-def render_hero_metrics(canvas: Image.Image, data: dict[str, Any], t: float, fidx: int) -> None:
+def render_kinetic_hook(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """Zero-chrome bold kinetic typography hook — huge staggered words + accent sweep."""
+    d = ImageDraw.Draw(canvas)
+    badge = str(data.get("badge", "WATCH THIS"))[:22]
+    b_p = ease_out_back(prog(t, 0.0, 0.16))
+    pw, _ = draw_pill(d, 0, -100, badge, theme["accent_soft"], theme["accent"], font_size=20)
+    draw_pill(d, (W - pw) // 2, int(lerp(180, 224, b_p)), badge, theme["accent_soft"], theme["accent"], font_size=20, dot=theme["accent"])
+
+    headline = _clean_glyphs(data.get("headline", "Stop Doing This Manually"))
+    highlight_word = _clean_glyphs(data.get("highlight", "")).lower()
+    words = headline.split()
+    # Group into 3-4 punchy giant lines
+    lines: list[str] = []
+    cur = ""
+    for w in words:
+        cand = (cur + " " + w).strip()
+        if cur and len(cand) > 13:
+            lines.append(cur)
+            cur = w
+        else:
+            cur = cand
+    if cur:
+        lines.append(cur)
+    lines = lines[:4]
+
+    start_y = 330 if len(lines) >= 3 else 390
+    for i, ln in enumerate(lines):
+        lp = ease_out_back(prog(t, 0.06 + i * 0.11, 0.24 + i * 0.11))
+        if lp <= 0.02:
+            continue
+        txt, f = fit_text(d, ln, "bold", 78, 44, W - 96)
+        tw, th = text_size(d, txt, f)
+        x = (W - tw) // 2
+        y = start_y + i * 110 + int(lerp(46, 0, lp))
+        is_hl = (i == len(lines) - 1) or (highlight_word and highlight_word in txt.lower())
+        if is_hl:
+            sweep = ease_out_cubic(prog(t, 0.18 + i * 0.11, 0.36 + i * 0.11))
+            sw = int((tw + 36) * sweep)
+            if sw > 12:
+                d.rounded_rectangle((x - 18, y - 4, x - 18 + sw, y + th + 16), radius=20, fill=(*theme["accent"], 255))
+            d.text((x, y), txt, font=f, fill=(*_btn_fg(theme["accent"]), 255))
+        else:
+            d.text((x, y), txt, font=f, fill=(*theme["text_dark"], 255))
+
+    sub = str(data.get("subline", "")).strip()
+    if sub and t >= 0.45:
+        sp = ease_out_cubic(prog(t, 0.45, 0.62))
+        stxt, sf = fit_text(d, sub, "med", 26, 18, W - 120)
+        stw, _ = text_size(d, stxt, sf)
+        d.text(((W - stw) // 2, start_y + len(lines) * 110 + 36 + int(lerp(20, 0, sp))), stxt, font=sf, fill=(*theme["text_muted"], 255))
+
+def render_lockscreen_alerts(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """Smartphone lockscreen with big clock + stacking push notifications."""
+    d = ImageDraw.Draw(canvas)
+    date_txt = _clean_glyphs(data.get("date", "Monday, 12 Jan"))
+    time_txt = _clean_glyphs(data.get("time", "09:41"))
+    df = get_font("med", 24, date_txt)
+    tf = get_font("bold", 96, time_txt)
+    dw, _ = text_size(d, date_txt, df)
+    tw, _ = text_size(d, time_txt, tf)
+    d.text(((W - dw) // 2, 134), date_txt, font=df, fill=(*theme["text_muted"], 255))
+    d.text(((W - tw) // 2, 166), time_txt, font=tf, fill=(*theme["text_dark"], 255))
+
+    alerts = data.get("alerts") or [
+        {"app": "YouTube Studio", "time": "now", "title": "Policy Update 2027", "body": "New monetization rules just dropped"},
+        {"app": "Instagram", "time": "2m ago", "title": "142 New Comments", "body": "Auto-DM workflow replied in 4 sec"},
+        {"app": "Analytics", "time": "5m ago", "title": "Views +340% Today", "body": "Your latest reel is trending!"},
+    ]
+    colors = [theme["accent"], theme["accent2"], theme["good"], theme["amber"]]
+    for i, al in enumerate(alerts[:4]):
+        ap = ease_out_back(prog(t, 0.10 + i * 0.18, 0.28 + i * 0.18))
+        if ap <= 0.02:
+            continue
+        cx, cy, cw, ch = 46, 306 + i * 168 + int(lerp(52, 0, ap)), 628, 146
+        paste_card(canvas, theme, cx, cy, cw, ch, radius=28)
+        d = ImageDraw.Draw(canvas)
+        col = colors[i % len(colors)]
+        # App icon tile
+        d.rounded_rectangle((cx + 22, cy + 28, cx + 94, cy + 100), radius=20, fill=(*col, 255))
+        ini = _clean_glyphs(al.get("app", "A"))[:2].upper()
+        iw, ih = text_size(d, ini, get_font("bold", 26))
+        d.text((cx + 58 - iw // 2, cy + 64 - ih // 2 - 2), ini, font=get_font("bold", 26), fill=(*_btn_fg(col), 255))
+
+        app_name, af = fit_text(d, str(al.get("app", "Alert")), "bold", 18, 14, 280)
+        d.text((cx + 114, cy + 22), app_name, font=af, fill=(*theme["text_muted"], 255))
+        tm = _clean_glyphs(al.get("time", "now"))[:10]
+        tmw, _ = text_size(d, tm, get_font("reg", 17))
+        d.text((cx + cw - 24 - tmw, cy + 22), tm, font=get_font("reg", 17), fill=(*theme["text_light"], 255))
+
+        atitle, atf = fit_text(d, str(al.get("title", "")), "bold", 23, 17, cw - 144)
+        d.text((cx + 114, cy + 52), atitle, font=atf, fill=(*theme["text_dark"], 255))
+        abody, abf = fit_text(d, str(al.get("body", "")), "reg", 19, 15, cw - 144)
+        d.text((cx + 114, cy + 88), abody, font=abf, fill=(*theme["text_muted"], 255))
+
+def render_code_terminal(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """Developer terminal window with live typing commands + green execution output."""
+    enter = ease_out_back(prog(t, 0.0, 0.15))
+    y_off = int(lerp(50, 0, enter))
+    wx, wy, ww, wh = 44, 184 + y_off, 632, 728
+    # Terminal stays sleek dark slate even in light themes for authentic dev look
+    term_bg = (15, 20, 30)
+    term_bar = (24, 31, 46)
+    paste_card(canvas, theme, wx, wy, ww, wh, radius=26, fill=term_bg, border=(51, 65, 95))
+    d = ImageDraw.Draw(canvas)
+    d.rounded_rectangle((wx, wy, wx + ww, wy + 52), radius=24, fill=(*term_bar, 255))
+    d.rectangle((wx, wy + 26, wx + ww, wy + 52), fill=(*term_bar, 255))
+    for i, col in enumerate(((255, 95, 86), (255, 189, 46), (39, 201, 63))):
+        d.ellipse((wx + 22 + i * 24, wy + 19, wx + 36 + i * 24, wy + 33), fill=(*col, 255))
+    title, tf = fit_text(d, str(data.get("window_title", "bash — automation.sh")), "mono", 18, 14, ww - 180)
+    tw, _ = text_size(d, title, tf)
+    d.text((wx + (ww - tw) // 2, wy + 16), title, font=tf, fill=(148, 163, 184, 255))
+
+    cmds = data.get("commands") or [
+        "$ git pull origin main",
+        "$ python auto_reel.py --viral",
+        "Loading AI script & voiceover...",
+        "Rendering 1080p @ 25 FPS...",
+    ]
+    mf = get_font("mono", 21)
+    y_cur = wy + 84
+    for i, line in enumerate(cmds[:5]):
+        st = 0.08 + i * 0.14
+        en = st + 0.13
+        if t < st:
+            continue
+        txt = _clean_glyphs(line)
+        is_cmd = txt.startswith("$") or txt.startswith(">")
+        col = (56, 189, 248) if is_cmd else (203, 213, 225)
+        draw_typing_text(d, theme, wx + 28, y_cur, txt, prog(t, st, en), mf, col, "", is_cmd, fidx, ww - 56)
+        y_cur += 54
+
+    # Animated progress bar at t >= 0.56
+    if t >= 0.56:
+        bp = ease_out_cubic(prog(t, 0.56, 0.82))
+        by = wy + 408
+        d.text((wx + 28, by - 34), f"Processing... {int(bp * 100)}%", font=get_font("mono", 20), fill=(148, 163, 184, 255))
+        d.rounded_rectangle((wx + 28, by, wx + ww - 28, by + 22), radius=11, fill=(30, 41, 59, 255))
+        fw = max(16, int((ww - 56) * bp))
+        d.rounded_rectangle((wx + 28, by, wx + 28 + fw, by + 22), radius=11, fill=(16, 185, 129, 255))
+
+    # Green success output box
+    if t >= 0.80:
+        sp = ease_out_back(prog(t, 0.80, 0.94))
+        sy = wy + 486 + int(lerp(24, 0, sp))
+        d.rounded_rectangle((wx + 28, sy, wx + ww - 28, sy + 168), radius=18, fill=(6, 78, 59, 255), outline=(16, 185, 129, 255), width=2)
+        draw_check_icon(d, wx + 62, sy + 48, size=14, color=(110, 231, 183), width=4)
+        ok_title, otf = fit_text(d, str(data.get("result_title", "BUILD & EXPORT COMPLETE")), "bold", 23, 17, ww - 130)
+        d.text((wx + 90, sy + 34), ok_title, font=otf, fill=(236, 253, 245, 255))
+        ok_sub, osf = fit_text(d, str(data.get("result_sub", "Ready in 48s — Zero errors")), "mono", 19, 15, ww - 80)
+        d.text((wx + 48, sy + 96), ok_sub, font=osf, fill=(167, 243, 208, 255))
+
+def render_editorial_quote(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """Magazine / editorial spotlight card — giant stat or bold quote with marker highlight."""
+    enter = ease_out_back(prog(t, 0.0, 0.16))
+    y_off = int(lerp(48, 0, enter))
+    cx, cy, cw, ch = 48, 198 + y_off, 624, 690
+    paste_card(canvas, theme, cx, cy, cw, ch, radius=32)
+    d = ImageDraw.Draw(canvas)
+
+    # Top accent bar
+    d.rounded_rectangle((cx + 36, cy + 36, cx + 124, cy + 46), radius=5, fill=(*theme["accent"], 255))
+    tag = str(data.get("tag", "KEY FACT"))[:20]
+    draw_pill(d, cx + cw - 190, cy + 28, tag, theme["accent_soft"], theme["accent"], font_size=15)
+
+    big_stat = _clean_glyphs(data.get("big_stat", "10X"))[:12]
+    if big_stat:
+        sp = ease_out_back(prog(t, 0.10, 0.30))
+        stxt, sf = fit_text(d, big_stat, "bold", int(lerp(72, 108, clamp(sp))), 54, cw - 72)
+        d.text((cx + 36, cy + 92), stxt, font=sf, fill=(*theme["accent"], 255))
+
+    quote = _clean_glyphs(data.get("quote", "Creators who automate repetitive work publish 3x more consistently."))
+    q_y = cy + (248 if big_stat else 128)
+    qf = get_font("bold", 34, quote)
+    qlines = wrap_lines(d, quote, qf, cw - 72, 5)
+    for i, ln in enumerate(qlines):
+        lp = ease_out_cubic(prog(t, 0.20 + i * 0.09, 0.34 + i * 0.09))
+        if lp <= 0.01:
+            continue
+        ly = q_y + i * 50 + int(lerp(18, 0, lp))
+        # Animated highlight bar behind the first key line
+        if i == 0:
+            tw, th = text_size(d, ln, qf)
+            sw = int((tw + 16) * ease_out_cubic(prog(t, 0.32, 0.56)))
+            if sw > 8:
+                d.rounded_rectangle((cx + 30, ly + th - 10, cx + 30 + sw, ly + th + 8), radius=6, fill=(*theme["accent_soft"], 255))
+        d.text((cx + 36, ly), ln, font=qf, fill=(*theme["text_dark"], 255))
+
+    # Bottom source / takeaway strip
+    src = str(data.get("source", "Verified Creator Data")).strip()
+    if src:
+        d.line([(cx + 36, cy + ch - 104), (cx + cw - 36, cy + ch - 104)], fill=(*theme["border"], 255), width=2)
+        stxt, sf = fit_text(d, src, "med", 20, 15, cw - 72)
+        d.text((cx + 36, cy + ch - 76), stxt, font=sf, fill=(*theme["text_muted"], 255))
+
+def render_step_timeline(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    """Vertical animated roadmap / milestone timeline lighting up step by step."""
+    d = ImageDraw.Draw(canvas)
+    title, tf = fit_text(d, str(data.get("title", "Step-by-Step Roadmap")), "bold", 34, 22, W - 80)
+    tw, _ = text_size(d, title, tf)
+    d.text(((W - tw) // 2, 150), title, font=tf, fill=(*theme["text_dark"], 255))
+
+    steps = data.get("steps") or [
+        {"badge": "01", "title": "Pick One Niche", "detail": "Focus on high-demand AI & Tech problems"},
+        {"badge": "02", "title": "Automate Scripting", "detail": "Generate 7 hooks in 30 seconds flat"},
+        {"badge": "03", "title": "Batch Render Reels", "detail": "Clean UI explainers right on your phone"},
+        {"badge": "04", "title": "Auto-DM Monetize", "detail": "Convert comments into leads & income"},
+    ]
+    n = min(4, len(steps))
+    spine_x = 96
+    top_y = 280
+    gap = 176
+    # Vertical connector spine
+    if n >= 2:
+        d.line([(spine_x, top_y), (spine_x, top_y + (n - 1) * gap)], fill=(*theme["border"], 255), width=6)
+        lit_h = int((n - 1) * gap * ease_out_cubic(prog(t, 0.12, 0.82)))
+        if lit_h > 4:
+            d.line([(spine_x, top_y), (spine_x, top_y + lit_h)], fill=(*theme["accent"], 255), width=6)
+
+    for i, st in enumerate(steps[:4]):
+        sp = ease_out_back(prog(t, 0.08 + i * 0.16, 0.28 + i * 0.16))
+        if sp <= 0.02:
+            continue
+        cy = top_y + i * gap
+        lit = t >= (0.14 + i * 0.16)
+        # Milestone node circle
+        d.ellipse((spine_x - 28, cy - 28, spine_x + 28, cy + 28), fill=(*(theme["accent"] if lit else theme["card_bg"]), 255), outline=(*theme["accent"], 255), width=4)
+        bdg = _clean_glyphs(st.get("badge", f"0{i+1}"))[:4]
+        bw, bh = text_size(d, bdg, get_font("bold", 20))
+        d.text((spine_x - bw // 2, cy - bh // 2 - 2), bdg, font=get_font("bold", 20), fill=(*(_btn_fg(theme["accent"]) if lit else theme["text_dark"]), 255))
+
+        # Step Card to the right
+        cx = 152 + int(lerp(36, 0, sp))
+        cw, ch = 520, 138
+        paste_card(canvas, theme, cx, cy - ch // 2, cw, ch, radius=24)
+        d = ImageDraw.Draw(canvas)
+        stitle, stf = fit_text(d, str(st.get("title", "")), "bold", 25, 18, cw - 48)
+        d.text((cx + 24, cy - ch // 2 + 24), stitle, font=stf, fill=(*theme["text_dark"], 255))
+        slines = wrap_lines(d, str(st.get("detail", "")), get_font("reg", 19), cw - 48, 2)
+        for li, sl in enumerate(slines):
+            d.text((cx + 24, cy - ch // 2 + 62 + li * 26), sl, font=get_font("reg", 19, sl), fill=(*theme["text_muted"], 255))
+
+# ---------------------------------------------------------------------------
+# 9 Theme-Aware SaaS/Interactive UI Scene Renderers
+# ---------------------------------------------------------------------------
+
+def render_hero_metrics(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     d = ImageDraw.Draw(canvas)
     enter = ease_out_back(prog(t, 0.0, 0.18))
     y_off = int(lerp(56, 0, enter))
@@ -557,29 +848,28 @@ def render_hero_metrics(canvas: Image.Image, data: dict[str, Any], t: float, fid
     total_w = bw1 + 60 + bw2
     sx = (W - total_w) // 2
 
-    paste_card(canvas, sx, pill_y, bw1, 62, radius=31)
-    paste_card(canvas, sx + bw1 + 60, pill_y, bw2, 62, radius=31)
+    paste_card(canvas, theme, sx, pill_y, bw1, 62, radius=31)
+    paste_card(canvas, theme, sx + bw1 + 60, pill_y, bw2, 62, radius=31)
     d = ImageDraw.Draw(canvas)
     ltxt, lf = fit_text(d, left_b, "bold", 23, 16, bw1 - 24)
     rtxt, rf = fit_text(d, right_b, "bold", 23, 16, bw2 - 24)
     ltw, lth = text_size(d, ltxt, lf)
     rtw, rth = text_size(d, rtxt, rf)
-    d.text((sx + (bw1 - ltw) // 2, pill_y + (62 - lth) // 2 - 2), ltxt, font=lf, fill=(*BLUE, 255))
-    d.text((sx + bw1 + 60 + (bw2 - rtw) // 2, pill_y + (62 - rth) // 2 - 2), rtxt, font=rf, fill=(*RED, 255))
+    d.text((sx + (bw1 - ltw) // 2, pill_y + (62 - lth) // 2 - 2), ltxt, font=lf, fill=(*theme["accent"], 255))
+    d.text((sx + bw1 + 60 + (bw2 - rtw) // 2, pill_y + (62 - rth) // 2 - 2), rtxt, font=rf, fill=(*theme["accent2"], 255))
 
-    # Vector connector X badge
     cx, cy = sx + bw1 + 30, pill_y + 31
-    d.ellipse((cx - 18, cy - 18, cx + 18, cy + 18), fill=(*BLUE_SOFT, 255))
-    draw_cross_icon(d, cx, cy, size=12, color=BLUE, width=3)
+    d.ellipse((cx - 18, cy - 18, cx + 18, cy + 18), fill=(*theme["accent_soft"], 255))
+    draw_cross_icon(d, cx, cy, size=12, color=theme["accent"], width=3)
 
     card_x, card_y, card_w, card_h = 46, 242 + y_off, 628, 676
-    paste_card(canvas, card_x, card_y, card_w, card_h, radius=32)
+    paste_card(canvas, theme, card_x, card_y, card_w, card_h)
     d = ImageDraw.Draw(canvas)
 
     title, tf = fit_text(d, str(data.get("title", "Growth Overview")), "bold", 29, 20, 360)
     badge = str(data.get("badge", "LIVE GROWTH"))[:14]
-    d.text((card_x + 34, card_y + 34), title, font=tf, fill=(*TEXT_DARK, 255))
-    draw_pill(d, card_x + card_w - 196, card_y + 32, badge, GREEN_SOFT, (5, 150, 105), font_size=15, dot=GREEN)
+    d.text((card_x + 34, card_y + 34), title, font=tf, fill=(*theme["text_dark"], 255))
+    draw_pill(d, card_x + card_w - 196, card_y + 32, badge, theme["good_soft"], theme["good"], font_size=15, dot=theme["good"])
 
     metrics = data.get("metrics") or [
         {"label": "Monthly Views", "start": 35.0, "end": 47.1, "prefix": "", "suffix": "K", "delta": "+34.6%"},
@@ -590,33 +880,31 @@ def render_hero_metrics(canvas: Image.Image, data: dict[str, Any], t: float, fid
     for i, m in enumerate(metrics[:2]):
         tx = card_x + 34 + i * (tile_w + 28)
         ty = card_y + 104
-        d.rounded_rectangle((tx, ty, tx + tile_w, ty + 168), radius=22, fill=(*SURFACE_SUB, 255), outline=(*BORDER, 255), width=2)
+        d.rounded_rectangle((tx, ty, tx + tile_w, ty + 168), radius=22, fill=(*theme["surface_sub"], 255), outline=(*theme["border"], 255), width=2)
         mlbl, mf = fit_text(d, str(m.get("label", "Metric")), "med", 19, 15, tile_w - 40)
-        d.text((tx + 22, ty + 20), mlbl, font=mf, fill=(*TEXT_MUTED, 255))
+        d.text((tx + 22, ty + 20), mlbl, font=mf, fill=(*theme["text_muted"], 255))
         try:
-            sv = float(m.get("start", 0))
-            ev = float(m.get("end", 100))
+            sv, ev = float(m.get("start", 0)), float(m.get("end", 100))
         except Exception:
             sv, ev = 0.0, 100.0
         cur = lerp(sv, ev, cnt_p)
         val_str = f"{cur:.1f}" if (abs(sv % 1) > 1e-6 or abs(ev % 1) > 1e-6) else f"{int(round(cur)):,}"
         full_val = f"{m.get('prefix', '')}{val_str}{m.get('suffix', '')}"
         vtxt, vf = fit_text(d, full_val, "bold", 42, 24, tile_w - 40)
-        d.text((tx + 22, ty + 54), vtxt, font=vf, fill=(*TEXT_DARK, 255))
-        draw_pill(d, tx + 22, ty + 114, str(m.get("delta", "+28%"))[:12], GREEN_SOFT, (5, 150, 105), font_size=16, pad_x=12, pad_y=5)
+        d.text((tx + 22, ty + 54), vtxt, font=vf, fill=(*theme["text_dark"], 255))
+        draw_pill(d, tx + 22, ty + 114, str(m.get("delta", "+28%"))[:12], theme["good_soft"], theme["good"], font_size=16, pad_x=12, pad_y=5)
 
     gx0, gy0, gw, gh = card_x + 34, card_y + 312, card_w - 68, 296
-    d.rounded_rectangle((gx0, gy0, gx0 + gw, gy0 + gh), radius=22, fill=(248, 252, 255, 255), outline=(*BORDER, 255), width=2)
+    d.rounded_rectangle((gx0, gy0, gx0 + gw, gy0 + gh), radius=22, fill=(*theme["surface_sub"], 255), outline=(*theme["border"], 255), width=2)
     for gi in range(1, 4):
         ly = gy0 + int(gh * gi / 4)
-        d.line([(gx0 + 18, ly), (gx0 + gw - 18, ly)], fill=(226, 232, 240, 180), width=1)
+        d.line([(gx0 + 18, ly), (gx0 + gw - 18, ly)], fill=(*theme["border"], 180), width=1)
 
     pts_norm = [(0.0, 0.78), (0.16, 0.70), (0.32, 0.64), (0.48, 0.50), (0.66, 0.36), (0.83, 0.22), (1.0, 0.12)]
     curve_p = ease_out_cubic(prog(t, 0.16, 0.82))
     dense: list[tuple[float, float]] = []
-    steps = 60
-    for s in range(steps + 1):
-        u = (s / steps) * curve_p
+    for s in range(61):
+        u = (s / 60) * curve_p
         seg_f = u * (len(pts_norm) - 1)
         idx = min(len(pts_norm) - 2, int(seg_f))
         frac = seg_f - idx
@@ -628,82 +916,78 @@ def render_hero_metrics(canvas: Image.Image, data: dict[str, Any], t: float, fid
         fill_layer = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         fd = ImageDraw.Draw(fill_layer)
         poly = dense + [(dense[-1][0], gy0 + gh - 16), (dense[0][0], gy0 + gh - 16)]
-        fd.polygon(poly, fill=(16, 185, 129, 36))
+        fd.polygon(poly, fill=(*theme["good"], 42))
         canvas.alpha_composite(fill_layer)
         d = ImageDraw.Draw(canvas)
-        d.line(dense, fill=(*GREEN, 255), width=6, joint="curve")
+        d.line(dense, fill=(*theme["good"], 255), width=6, joint="curve")
         ex, ey = dense[-1]
-        d.ellipse((ex - 14, ey - 14, ex + 14, ey + 14), fill=(16, 185, 129, 65))
-        d.ellipse((ex - 8, ey - 8, ex + 8, ey + 8), fill=(*GREEN, 255), outline=(255, 255, 255, 255), width=3)
+        d.ellipse((ex - 14, ey - 14, ex + 14, ey + 14), fill=(*theme["good"], 70))
+        d.ellipse((ex - 8, ey - 8, ex + 8, ey + 8), fill=(*theme["good"], 255), outline=(255, 255, 255, 255), width=3)
 
-def render_app_search(canvas: Image.Image, data: dict[str, Any], t: float, fidx: int) -> None:
+def render_app_search(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     enter = ease_out_back(prog(t, 0.0, 0.16))
     y_off = int(lerp(50, 0, enter))
     wx, wy, ww, wh = 42, 178 + y_off, 636, 740
-    paste_card(canvas, wx, wy, ww, wh, radius=28)
+    paste_card(canvas, theme, wx, wy, ww, wh)
     d = ImageDraw.Draw(canvas)
-    draw_window_chrome(d, wx, wy, ww, str(data.get("window_title", "console.cloud.google.com")))
+    draw_window_chrome(d, theme, wx, wy, ww, str(data.get("window_title", "console.cloud.google.com")))
 
     sw = 154
-    d.rectangle((wx + 2, wy + 56, wx + sw, wy + wh - 26), fill=(*SURFACE_SUB, 255))
-    d.line([(wx + sw, wy + 54), (wx + sw, wy + wh)], fill=(*BORDER, 255), width=2)
+    d.rectangle((wx + 2, wy + 56, wx + sw, wy + wh - 26), fill=(*theme["surface_sub"], 255))
+    d.line([(wx + sw, wy + 54), (wx + sw, wy + wh)], fill=(*theme["border"], 255), width=2)
     nav = data.get("sidebar") or ["Dashboard", "APIs & Tools", "Credentials", "Analytics"]
     for i, item in enumerate(nav[:5]):
         iy = wy + 82 + i * 52
         active = i == 1
         if active:
-            d.rounded_rectangle((wx + 12, iy - 8, wx + sw - 12, iy + 34), radius=12, fill=(*BLUE_SOFT, 255))
+            d.rounded_rectangle((wx + 12, iy - 8, wx + sw - 12, iy + 34), radius=12, fill=(*theme["accent_soft"], 255))
         itxt, ifont = fit_text(d, str(item), "bold" if active else "med", 17, 14, sw - 36)
-        d.text((wx + 20, iy), itxt, font=ifont, fill=(*(BLUE if active else TEXT_MUTED), 255))
+        d.text((wx + 20, iy), itxt, font=ifont, fill=(*(theme["accent"] if active else theme["text_muted"]), 255))
 
-    mx = wx + sw + 24
-    mw = ww - sw - 48
-    sy = wy + 84
-    d.rounded_rectangle((mx, sy, mx + mw, sy + 56), radius=16, fill=(255, 255, 255, 255), outline=(*BLUE, 255), width=2)
-    d.ellipse((mx + 18, sy + 16, mx + 36, sy + 34), outline=(*TEXT_MUTED, 255), width=3)
-    d.line([(mx + 34, sy + 32), (mx + 41, sy + 39)], fill=(*TEXT_MUTED, 255), width=3)
+    mx, mw, sy = wx + sw + 24, ww - sw - 48, wy + 84
+    d.rounded_rectangle((mx, sy, mx + mw, sy + 56), radius=16, fill=(*theme["card_bg"], 255), outline=(*theme["accent"], 255), width=2)
+    d.ellipse((mx + 18, sy + 16, mx + 36, sy + 34), outline=(*theme["text_muted"], 255), width=3)
+    d.line([(mx + 34, sy + 32), (mx + 41, sy + 39)], fill=(*theme["text_muted"], 255), width=3)
 
     query = str(data.get("query", "YouTube Data API v3"))
-    draw_typing_text(d, mx + 52, sy + 15, query, prog(t, 0.12, 0.44), get_font("med", 20, query), TEXT_DARK, "Search...", True, fidx, mw - 66)
+    draw_typing_text(d, theme, mx + 52, sy + 15, query, prog(t, 0.10, 0.42), get_font("med", 20, query), None, "Search...", True, fidx, mw - 66)
 
-    res_p = ease_out_back(prog(t, 0.40, 0.56))
+    res_p = ease_out_back(prog(t, 0.38, 0.54))
     if res_p > 0.02:
         ry = sy + 86 + int(lerp(24, 0, res_p))
         rh = 295
-        d.rounded_rectangle((mx, ry, mx + mw, ry + rh), radius=22, fill=(*SURFACE_SUB, 255), outline=(*BORDER, 255), width=2)
-        draw_pill(d, mx + 22, ry + 22, str(data.get("result_tag", "OFFICIAL"))[:16], BLUE_SOFT, BLUE, font_size=15, pad_x=12, pad_y=6)
+        d.rounded_rectangle((mx, ry, mx + mw, ry + rh), radius=22, fill=(*theme["surface_sub"], 255), outline=(*theme["border"], 255), width=2)
+        draw_pill(d, mx + 22, ry + 22, str(data.get("result_tag", "OFFICIAL"))[:16], theme["accent_soft"], theme["accent"], font_size=15, pad_x=12, pad_y=6)
         rtitle, rtf = fit_text(d, str(data.get("result_title", "YouTube Data API v3")), "bold", 25, 18, mw - 44)
-        d.text((mx + 22, ry + 66), rtitle, font=rtf, fill=(*TEXT_DARK, 255))
+        d.text((mx + 22, ry + 66), rtitle, font=rtf, fill=(*theme["text_dark"], 255))
         sub_lines = wrap_lines(d, str(data.get("result_sub", "Manage videos, analytics & uploads")), get_font("reg", 18), mw - 44, 2)
         for si, sl in enumerate(sub_lines):
-            d.text((mx + 22, ry + 104 + si * 24), sl, font=get_font("reg", 18, sl), fill=(*TEXT_MUTED, 255))
+            d.text((mx + 22, ry + 104 + si * 24), sl, font=get_font("reg", 18, sl), fill=(*theme["text_muted"], 255))
 
         btn_cx, btn_cy = mx + 122, ry + 220
         clicked = t >= 0.72
         btn_scale = 0.92 if 0.69 <= t <= 0.75 else 1.0
         lbl = str(data.get("btn_after", "Enabled")) if clicked else str(data.get("btn_before", "ENABLE"))
-        draw_button(d, btn_cx, btn_cy, 196, 56, lbl, GREEN if clicked else BLUE, scale=btn_scale, font_size=21, checked=clicked)
+        draw_button(d, btn_cx, btn_cy, 196, 56, lbl, theme["good"] if clicked else theme["accent"], scale=btn_scale, font_size=21, checked=clicked)
 
         cur_p = ease_in_out_cubic(prog(t, 0.48, 0.69))
-        cx = lerp(mx + mw - 40, btn_cx + 12, cur_p)
-        cy = lerp(ry + rh + 70, btn_cy + 4, cur_p)
-        draw_cursor(canvas, cx, cy, prog(t, 0.70, 0.92) if t >= 0.70 else -1.0)
+        draw_cursor(canvas, theme, lerp(mx + mw - 40, btn_cx + 12, cur_p), lerp(ry + rh + 70, btn_cy + 4, cur_p), prog(t, 0.70, 0.92) if t >= 0.70 else -1.0)
 
     if t >= 0.76:
-        draw_toast(canvas, str(data.get("toast", "Enabled Successfully!")), prog(t, 0.76, 0.88))
+        draw_toast(canvas, theme, str(data.get("toast", "Enabled Successfully!")), prog(t, 0.76, 0.88))
 
-def render_form_create(canvas: Image.Image, data: dict[str, Any], t: float, fidx: int) -> None:
+def render_form_create(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     enter = ease_out_back(prog(t, 0.0, 0.16))
     y_off = int(lerp(50, 0, enter))
     cx, cy, cw, ch = 56, 195 + y_off, 608, 705
-    paste_card(canvas, cx, cy, cw, ch, radius=30)
+    paste_card(canvas, theme, cx, cy, cw, ch)
     d = ImageDraw.Draw(canvas)
 
-    draw_pill(d, cx + 34, cy + 34, str(data.get("step", "STEP 2"))[:14], BLUE_SOFT, BLUE, font_size=16)
+    draw_pill(d, cx + 34, cy + 34, str(data.get("step", "STEP 2"))[:14], theme["accent_soft"], theme["accent"], font_size=16)
     title, tf = fit_text(d, str(data.get("title", "Create New Project")), "bold", 31, 22, cw - 68)
-    d.text((cx + 34, cy + 84), title, font=tf, fill=(*TEXT_DARK, 255))
+    d.text((cx + 34, cy + 84), title, font=tf, fill=(*theme["text_dark"], 255))
     sub, sf = fit_text(d, str(data.get("subtitle", "Set up your automation workspace")), "reg", 20, 16, cw - 68)
-    d.text((cx + 34, cy + 128), sub, font=sf, fill=(*TEXT_MUTED, 255))
+    d.text((cx + 34, cy + 128), sub, font=sf, fill=(*theme["text_muted"], 255))
 
     fields = data.get("fields") or [
         {"label": "Project Name", "value": "YT-Auto-Studio"},
@@ -712,43 +996,43 @@ def render_form_create(canvas: Image.Image, data: dict[str, Any], t: float, fidx
     for i, fld in enumerate(fields[:2]):
         fy = cy + 196 + i * 142
         flbl, flf = fit_text(d, str(fld.get("label", "Field")), "bold", 20, 16, cw - 68)
-        d.text((cx + 34, fy), flbl, font=flf, fill=(*TEXT_DARK, 255))
-        t_start = 0.14 + i * 0.24
+        d.text((cx + 34, fy), flbl, font=flf, fill=(*theme["text_dark"], 255))
+        t_start = 0.12 + i * 0.24
         t_end = t_start + 0.22
         is_typing = t_start <= t <= t_end
         d.rounded_rectangle(
             (cx + 34, fy + 34, cx + cw - 34, fy + 98),
             radius=16,
-            fill=(255, 255, 255, 255),
-            outline=(*(BLUE if is_typing else BORDER), 255),
+            fill=(*theme["surface_sub"], 255),
+            outline=(*(theme["accent"] if is_typing else theme["border"]), 255),
             width=3 if is_typing else 2,
         )
         val_txt = str(fld.get("value", ""))
-        draw_typing_text(d, cx + 54, fy + 52, val_txt, prog(t, t_start, t_end), get_font("med", 22, val_txt), TEXT_DARK, "Type here...", True, fidx, cw - 110)
+        draw_typing_text(d, theme, cx + 54, fy + 52, val_txt, prog(t, t_start, t_end), get_font("med", 22, val_txt), None, "Type here...", True, fidx, cw - 110)
 
     btn_cx, btn_cy = cx + cw // 2, cy + 572
     clicked = t >= 0.72
     btn_scale = 0.92 if 0.69 <= t <= 0.74 else 1.0
     lbl = str(data.get("btn_after", "Created")) if clicked else str(data.get("btn_before", "Create Project"))
-    draw_button(d, btn_cx, btn_cy, cw - 68, 66, lbl, GREEN if clicked else BLUE, scale=btn_scale, radius=18, font_size=24, checked=clicked)
+    draw_button(d, btn_cx, btn_cy, cw - 68, 66, lbl, theme["good"] if clicked else theme["accent"], scale=btn_scale, radius=18, font_size=24, checked=clicked)
 
     cur_p = ease_in_out_cubic(prog(t, 0.56, 0.69))
-    draw_cursor(canvas, lerp(cx + cw - 70, btn_cx + 30, cur_p), lerp(cy + 430, btn_cy + 4, cur_p), prog(t, 0.70, 0.92) if t >= 0.70 else -1.0)
+    draw_cursor(canvas, theme, lerp(cx + cw - 70, btn_cx + 30, cur_p), lerp(cy + 430, btn_cy + 4, cur_p), prog(t, 0.70, 0.92) if t >= 0.70 else -1.0)
 
     if t >= 0.75:
-        draw_toast(canvas, str(data.get("toast", "Created & Ready!")), prog(t, 0.75, 0.88))
+        draw_toast(canvas, theme, str(data.get("toast", "Created & Ready!")), prog(t, 0.75, 0.88))
 
-def render_connect_modal(canvas: Image.Image, data: dict[str, Any], t: float, fidx: int) -> None:
+def render_connect_modal(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     enter = ease_out_back(prog(t, 0.0, 0.16))
     y_off = int(lerp(50, 0, enter))
     cx, cy, cw, ch = 56, 190 + y_off, 608, 725
-    paste_card(canvas, cx, cy, cw, ch, radius=30)
+    paste_card(canvas, theme, cx, cy, cw, ch)
     d = ImageDraw.Draw(canvas)
 
     title, tf = fit_text(d, str(data.get("title", "Connect & Grant Access")), "bold", 30, 22, cw - 68)
-    d.text((cx + 34, cy + 36), title, font=tf, fill=(*TEXT_DARK, 255))
+    d.text((cx + 34, cy + 36), title, font=tf, fill=(*theme["text_dark"], 255))
     sub, sf = fit_text(d, str(data.get("subtitle", "Select permissions for your AI agent")), "reg", 20, 16, cw - 68)
-    d.text((cx + 34, cy + 78), sub, font=sf, fill=(*TEXT_MUTED, 255))
+    d.text((cx + 34, cy + 78), sub, font=sf, fill=(*theme["text_muted"], 255))
 
     items = data.get("items") or [
         "Read channel analytics & stats",
@@ -758,117 +1042,117 @@ def render_connect_modal(canvas: Image.Image, data: dict[str, Any], t: float, fi
     ]
     for i, item in enumerate(items[:4]):
         iy = cy + 148 + i * 96
-        checked = t >= (0.15 + i * 0.11)
+        checked = t >= (0.14 + i * 0.11)
         d.rounded_rectangle(
             (cx + 34, iy, cx + cw - 34, iy + 78),
             radius=18,
-            fill=(*(BLUE_SOFT if checked else SURFACE_SUB), 255),
-            outline=(*(BLUE if checked else BORDER), 255),
+            fill=(*(theme["accent_soft"] if checked else theme["surface_sub"]), 255),
+            outline=(*(theme["accent"] if checked else theme["border"]), 255),
             width=2,
         )
         bx, by = cx + 68, iy + 39
         if checked:
-            d.ellipse((bx - 16, by - 16, bx + 16, by + 16), fill=(*BLUE, 255))
-            draw_check_icon(d, bx, by, size=11, color=(255, 255, 255), width=3)
+            d.ellipse((bx - 16, by - 16, bx + 16, by + 16), fill=(*theme["accent"], 255))
+            draw_check_icon(d, bx, by, size=11, color=_btn_fg(theme["accent"]), width=3)
         else:
-            d.ellipse((bx - 16, by - 16, bx + 16, by + 16), outline=(*TEXT_LIGHT, 255), width=3)
+            d.ellipse((bx - 16, by - 16, bx + 16, by + 16), outline=(*theme["text_light"], 255), width=3)
         itxt, ifont = fit_text(d, str(item), "med", 21, 16, cw - 150)
-        d.text((cx + 102, iy + 25), itxt, font=ifont, fill=(*TEXT_DARK, 255))
+        d.text((cx + 102, iy + 25), itxt, font=ifont, fill=(*theme["text_dark"], 255))
 
     btn_cx, btn_cy = cx + cw // 2, cy + 606
     clicked = t >= 0.72
     btn_scale = 0.92 if 0.69 <= t <= 0.74 else 1.0
     lbl = str(data.get("btn_after", "Connected")) if clicked else str(data.get("btn_before", "Allow Access"))
-    draw_button(d, btn_cx, btn_cy, cw - 68, 66, lbl, GREEN if clicked else BLUE, scale=btn_scale, radius=18, font_size=24, checked=clicked)
+    draw_button(d, btn_cx, btn_cy, cw - 68, 66, lbl, theme["good"] if clicked else theme["accent"], scale=btn_scale, radius=18, font_size=24, checked=clicked)
 
     cur_p = ease_in_out_cubic(prog(t, 0.54, 0.69))
-    draw_cursor(canvas, lerp(cx + 120, btn_cx + 10, cur_p), lerp(cy + 460, btn_cy + 4, cur_p), prog(t, 0.70, 0.92) if t >= 0.70 else -1.0)
+    draw_cursor(canvas, theme, lerp(cx + 120, btn_cx + 10, cur_p), lerp(cy + 460, btn_cy + 4, cur_p), prog(t, 0.70, 0.92) if t >= 0.70 else -1.0)
 
     if t >= 0.75:
-        draw_toast(canvas, str(data.get("toast", "Account Linked Securely!")), prog(t, 0.75, 0.88))
+        draw_toast(canvas, theme, str(data.get("toast", "Account Linked Securely!")), prog(t, 0.75, 0.88))
 
-def render_prompt_copy(canvas: Image.Image, data: dict[str, Any], t: float, fidx: int) -> None:
+def render_prompt_copy(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     enter = ease_out_back(prog(t, 0.0, 0.16))
     y_off = int(lerp(50, 0, enter))
     cx, cy, cw = 52, 180 + y_off, 616
 
-    paste_card(canvas, cx, cy, cw, 330, radius=28)
+    paste_card(canvas, theme, cx, cy, cw, 330)
     d = ImageDraw.Draw(canvas)
     ctitle, ctf = fit_text(d, str(data.get("card_title", "Automation Prompt")), "bold", 25, 19, cw - 200)
-    d.text((cx + 30, cy + 28), ctitle, font=ctf, fill=(*TEXT_DARK, 255))
+    d.text((cx + 30, cy + 28), ctitle, font=ctf, fill=(*theme["text_dark"], 255))
 
     copied = t >= 0.42
     cbtn_cx, cbtn_cy = cx + cw - 92, cy + 44
     c_scale = 0.92 if 0.39 <= t <= 0.44 else 1.0
-    draw_button(d, cbtn_cx, cbtn_cy, 138, 42, "Copied" if copied else "Copy", GREEN if copied else BLUE, scale=c_scale, radius=12, font_size=18, checked=copied)
+    draw_button(d, cbtn_cx, cbtn_cy, 138, 42, "Copied" if copied else "Copy", theme["good"] if copied else theme["accent"], scale=c_scale, radius=12, font_size=18, checked=copied)
 
     prompt_lines = data.get("prompt_lines") or [
         "1. Analyze last 10 videos CTR & retention",
         "2. Generate 3 viral hooks + thumbnails",
         "3. Auto-schedule best performing slot",
     ]
-    d.rounded_rectangle((cx + 28, cy + 84, cx + cw - 28, cy + 296), radius=18, fill=(241, 245, 249, 255))
+    d.rounded_rectangle((cx + 28, cy + 84, cx + cw - 28, cy + 296), radius=18, fill=(*theme["surface_sub"], 255))
     for i, ln in enumerate(prompt_lines[:4]):
         pl, pf = fit_text(d, str(ln), "med", 20, 15, cw - 92)
-        d.text((cx + 46, cy + 106 + i * 44), pl, font=pf, fill=(*TEXT_DARK, 255))
+        d.text((cx + 46, cy + 106 + i * 44), pl, font=pf, fill=(*theme["text_dark"], 255))
 
     by = cy + 372
-    paste_card(canvas, cx, by, cw, 324, radius=28)
+    paste_card(canvas, theme, cx, by, cw, 324)
     d = ImageDraw.Draw(canvas)
     chtitle, chtf = fit_text(d, str(data.get("chat_title", "Gemini Agent")), "bold", 25, 19, cw - 240)
-    d.text((cx + 30, by + 28), chtitle, font=chtf, fill=(*TEXT_DARK, 255))
+    d.text((cx + 30, by + 28), chtitle, font=chtf, fill=(*theme["text_dark"], 255))
     if t >= 0.72:
-        draw_pill(d, cx + cw - 190, by + 24, "Connected", GREEN_SOFT, (5, 150, 105), font_size=16, dot=GREEN)
+        draw_pill(d, cx + cw - 190, by + 24, "Connected", theme["good_soft"], theme["good"], font_size=16, dot=theme["good"])
 
-    d.rounded_rectangle((cx + 28, by + 84, cx + cw - 28, by + 220), radius=18, fill=(*SURFACE_SUB, 255), outline=(*(BLUE if t >= 0.52 else BORDER), 255), width=2)
+    d.rounded_rectangle((cx + 28, by + 84, cx + cw - 28, by + 220), radius=18, fill=(*theme["surface_sub"], 255), outline=(*(theme["accent"] if t >= 0.52 else theme["border"]), 255), width=2)
     paste_text = str(data.get("paste_text", "Run YouTube Automation Workflow..."))
     if t >= 0.52:
-        draw_typing_text(d, cx + 48, by + 112, paste_text, prog(t, 0.52, 0.74), get_font("med", 21, paste_text), TEXT_DARK, "", True, fidx, cw - 96)
+        draw_typing_text(d, theme, cx + 48, by + 112, paste_text, prog(t, 0.52, 0.74), get_font("med", 21, paste_text), None, "", True, fidx, cw - 96)
     else:
-        d.text((cx + 48, by + 112), "Paste prompt here...", font=get_font("reg", 21), fill=(*TEXT_LIGHT, 255))
+        d.text((cx + 48, by + 112), "Paste prompt here...", font=get_font("reg", 21), fill=(*theme["text_light"], 255))
 
     running = t >= 0.78
-    draw_button(d, cx + cw - 104, by + 268, 156, 46, "Running" if running else "Send", GREEN if running else BLUE, radius=14, font_size=20, checked=running)
+    draw_button(d, cx + cw - 104, by + 268, 156, 46, "Running" if running else "Send", theme["good"] if running else theme["accent"], radius=14, font_size=20, checked=running)
 
     if t < 0.50:
         p1 = ease_in_out_cubic(prog(t, 0.14, 0.39))
-        draw_cursor(canvas, lerp(cx + 200, cbtn_cx, p1), lerp(cy + 260, cbtn_cy, p1), prog(t, 0.40, 0.60) if t >= 0.40 else -1.0)
+        draw_cursor(canvas, theme, lerp(cx + 200, cbtn_cx, p1), lerp(cy + 260, cbtn_cy, p1), prog(t, 0.40, 0.60) if t >= 0.40 else -1.0)
     else:
         p2 = ease_in_out_cubic(prog(t, 0.50, 0.75))
-        draw_cursor(canvas, lerp(cbtn_cx, cx + cw - 104, p2), lerp(cbtn_cy, by + 268, p2), prog(t, 0.76, 0.96) if t >= 0.76 else -1.0)
+        draw_cursor(canvas, theme, lerp(cbtn_cx, cx + cw - 104, p2), lerp(cbtn_cy, by + 268, p2), prog(t, 0.76, 0.96) if t >= 0.76 else -1.0)
 
-def render_chat_demo(canvas: Image.Image, data: dict[str, Any], t: float, fidx: int) -> None:
-    enter = ease_out_back(prog(t, 0.0, 0.15))
-    y_off = int(lerp(50, 0, enter))
+def render_chat_demo(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
+    enter = ease_out_back(prog(t, 0.0, 0.14))
+    y_off = int(lerp(42, 0, enter))
     wx, wy, ww, wh = 46, 178 + y_off, 628, 745
-    paste_card(canvas, wx, wy, ww, wh, radius=30)
+    paste_card(canvas, theme, wx, wy, ww, wh)
     d = ImageDraw.Draw(canvas)
-    draw_window_chrome(d, wx, wy, ww, str(data.get("window_title", "Gemini AI Assistant")))
+    draw_window_chrome(d, theme, wx, wy, ww, str(data.get("window_title", "Gemini AI Assistant")))
 
+    # Instant user bubble start (zero blank flash)
     user_msg = _clean_glyphs(data.get("user_prompt", "Analyze my top 5 videos and write 3 viral hooks"))
-    u_p = prog(t, 0.08, 0.32)
-    if u_p > 0.01:
-        ux, uy, uw, uh = wx + 100, wy + 84, ww - 130, 104
-        d.rounded_rectangle((ux, uy, ux + uw, uy + uh), radius=22, fill=(*BLUE, 255))
-        shown = user_msg[: max(1, int(len(user_msg) * u_p))]
-        ulines = wrap_lines(d, shown, get_font("med", 21, shown), uw - 40, 3)
-        for i, ln in enumerate(ulines):
-            d.text((ux + 20, uy + 18 + i * 28), ln, font=get_font("med", 21, ln), fill=(255, 255, 255, 255))
+    u_p = prog(t, 0.02, 0.28)
+    ux, uy, uw, uh = wx + 100, wy + 84, ww - 130, 104
+    d.rounded_rectangle((ux, uy, ux + uw, uy + uh), radius=22, fill=(*theme["accent"], 255))
+    shown = user_msg[: max(1, int(len(user_msg) * max(0.08, u_p)))]
+    ulines = wrap_lines(d, shown, get_font("med", 21, shown), uw - 40, 3)
+    for i, ln in enumerate(ulines):
+        d.text((ux + 20, uy + 18 + i * 28), ln, font=get_font("med", 21, ln), fill=(*_btn_fg(theme["accent"]), 255))
 
-    if 0.34 <= t < 0.48:
+    if 0.30 <= t < 0.44:
         tx, ty = wx + 32, wy + 220
-        d.rounded_rectangle((tx, ty, tx + 168, ty + 54), radius=20, fill=(*SURFACE_SUB, 255), outline=(*BORDER, 255), width=2)
+        d.rounded_rectangle((tx, ty, tx + 168, ty + 54), radius=20, fill=(*theme["surface_sub"], 255), outline=(*theme["border"], 255), width=2)
         for di in range(3):
             bounce = int(math.sin((t * 18) - di * 1.1) * 5)
-            d.ellipse((tx + 38 + di * 34, ty + 21 + bounce, tx + 50 + di * 34, ty + 33 + bounce), fill=(*BLUE, 255))
+            d.ellipse((tx + 38 + di * 34, ty + 21 + bounce, tx + 50 + di * 34, ty + 33 + bounce), fill=(*theme["accent"], 255))
 
-    ai_p = ease_out_back(prog(t, 0.46, 0.62))
+    ai_p = ease_out_back(prog(t, 0.42, 0.58))
     if ai_p > 0.02:
         ax, ay, aw, ah = wx + 30, wy + 218 + int(lerp(34, 0, ai_p)), ww - 60, 488
-        d.rounded_rectangle((ax, ay, ax + aw, ay + ah), radius=24, fill=(*SURFACE_SUB, 255), outline=(*BORDER, 255), width=2)
-        draw_pill(d, ax + 22, ay + 20, str(data.get("ai_badge", "AI GENERATED"))[:16], PURPLE_SOFT, PURPLE, font_size=15, pad_x=12, pad_y=6)
+        d.rounded_rectangle((ax, ay, ax + aw, ay + ah), radius=24, fill=(*theme["surface_sub"], 255), outline=(*theme["border"], 255), width=2)
+        draw_pill(d, ax + 22, ay + 20, str(data.get("ai_badge", "AI GENERATED"))[:16], theme["accent2_soft"], theme["accent2"], font_size=15, pad_x=12, pad_y=6)
         atitle, atf = fit_text(d, str(data.get("ai_title", "Ready-to-Post Action Plan")), "bold", 25, 18, aw - 44)
-        d.text((ax + 22, ay + 66), atitle, font=atf, fill=(*TEXT_DARK, 255))
+        d.text((ax + 22, ay + 66), atitle, font=atf, fill=(*theme["text_dark"], 255))
 
         bullets = data.get("ai_points") or [
             "Hook #1: Stop editing manually - let AI do it",
@@ -876,67 +1160,66 @@ def render_chat_demo(canvas: Image.Image, data: dict[str, Any], t: float, fidx: 
             "Projected CTR boost: +42% with clean UI cards",
         ]
         for bi, b in enumerate(bullets[:3]):
-            bp = ease_out_cubic(prog(t, 0.54 + bi * 0.08, 0.66 + bi * 0.08))
+            bp = ease_out_cubic(prog(t, 0.50 + bi * 0.08, 0.62 + bi * 0.08))
             if bp <= 0.01:
                 continue
             by = ay + 116 + bi * 92 + int(lerp(18, 0, bp))
-            d.rounded_rectangle((ax + 22, by, ax + aw - 22, by + 76), radius=16, fill=(255, 255, 255, 255), outline=(*BORDER, 255), width=2)
-            d.ellipse((ax + 38, by + 24, ax + 66, by + 52), fill=(*GREEN_SOFT, 255))
-            draw_check_icon(d, ax + 52, by + 38, size=10, color=(5, 150, 105), width=3)
+            d.rounded_rectangle((ax + 22, by, ax + aw - 22, by + 76), radius=16, fill=(*theme["card_bg"], 255), outline=(*theme["border"], 255), width=2)
+            d.ellipse((ax + 38, by + 24, ax + 66, by + 52), fill=(*theme["good_soft"], 255))
+            draw_check_icon(d, ax + 52, by + 38, size=10, color=theme["good"], width=3)
             blines = wrap_lines(d, str(b), get_font("med", 19), aw - 110, 2)
             for li, bl in enumerate(blines):
-                d.text((ax + 78, by + 16 + li * 24), bl, font=get_font("med", 19, bl), fill=(*TEXT_DARK, 255))
+                d.text((ax + 78, by + 16 + li * 24), bl, font=get_font("med", 19, bl), fill=(*theme["text_dark"], 255))
 
         btn_cx, btn_cy = ax + aw // 2, ay + ah - 44
         clicked = t >= 0.84
-        draw_button(d, btn_cx, btn_cy, aw - 44, 54, "Applied to Workflow" if clicked else str(data.get("btn_label", "Apply Plan")), GREEN if clicked else BLUE, radius=16, font_size=20, checked=clicked)
+        draw_button(d, btn_cx, btn_cy, aw - 44, 54, "Applied to Workflow" if clicked else str(data.get("btn_label", "Apply Plan")), theme["good"] if clicked else theme["accent"], radius=16, font_size=20, checked=clicked)
         if t >= 0.70:
             cur_p = ease_in_out_cubic(prog(t, 0.72, 0.82))
-            draw_cursor(canvas, lerp(ax + aw - 60, btn_cx, cur_p), lerp(ay + ah + 50, btn_cy, cur_p), prog(t, 0.83, 0.98) if t >= 0.83 else -1.0)
+            draw_cursor(canvas, theme, lerp(ax + aw - 60, btn_cx, cur_p), lerp(ay + ah + 50, btn_cy, cur_p), prog(t, 0.83, 0.98) if t >= 0.83 else -1.0)
 
-def render_comparison_split(canvas: Image.Image, data: dict[str, Any], t: float, fidx: int) -> None:
+def render_comparison_split(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     d = ImageDraw.Draw(canvas)
     title, tf = fit_text(d, str(data.get("title", "Old Way vs AI Automation")), "bold", 33, 22, W - 80)
     tw, _ = text_size(d, title, tf)
-    d.text(((W - tw) // 2, 154), title, font=tf, fill=(*TEXT_DARK, 255))
+    d.text(((W - tw) // 2, 154), title, font=tf, fill=(*theme["text_dark"], 255))
 
     p1 = ease_out_back(prog(t, 0.06, 0.22))
     ox, oy, ow, oh = 52, 228 + int(lerp(40, 0, p1)), 616, 305
-    paste_card(canvas, ox, oy, ow, oh, radius=28, border=RED_SOFT)
+    paste_card(canvas, theme, ox, oy, ow, oh, border=theme["bad_soft"])
     d = ImageDraw.Draw(canvas)
-    draw_pill(d, ox + 28, oy + 24, str(data.get("bad_badge", "BEFORE - MANUAL"))[:22], RED_SOFT, RED, font_size=16)
+    draw_pill(d, ox + 28, oy + 24, str(data.get("bad_badge", "BEFORE - MANUAL"))[:22], theme["bad_soft"], theme["bad"], font_size=16)
     bad_items = data.get("bad_items") or ["4+ hours scripting & editing daily", "Low consistency & missed uploads", "Guessing thumbnails & titles"]
     for i, it in enumerate(bad_items[:3]):
         iy = oy + 82 + i * 68
-        d.rounded_rectangle((ox + 28, iy, ox + ow - 28, iy + 54), radius=14, fill=(254, 242, 242, 255))
-        draw_cross_icon(d, ox + 56, iy + 27, size=12, color=RED, width=3)
+        d.rounded_rectangle((ox + 28, iy, ox + ow - 28, iy + 54), radius=14, fill=(*theme["surface_sub"], 255))
+        draw_cross_icon(d, ox + 56, iy + 27, size=12, color=theme["bad"], width=3)
         txt, f = fit_text(d, str(it), "med", 20, 15, ow - 120)
-        d.text((ox + 82, iy + 15), txt, font=f, fill=(*TEXT_DARK, 255))
+        d.text((ox + 82, iy + 15), txt, font=f, fill=(*theme["text_dark"], 255))
 
-    # Bottom green card lands together with its items (zero empty box pause)
     p2 = ease_out_back(prog(t, 0.24, 0.40))
     if p2 > 0.02:
         nx, ny, nw, nh = 52, 566 + int(lerp(44, 0, p2)), 616, 336
-        paste_card(canvas, nx, ny, nw, nh, radius=28, border=GREEN if t >= 0.42 else BORDER, shadow_alpha=46)
+        paste_card(canvas, theme, nx, ny, nw, nh, border=theme["good"] if t >= 0.42 else theme["border"])
         d = ImageDraw.Draw(canvas)
-        draw_pill(d, nx + 28, ny + 24, str(data.get("good_badge", "AFTER - AI STUDIO"))[:22], GREEN_SOFT, (5, 150, 105), font_size=16, dot=GREEN)
+        draw_pill(d, nx + 28, ny + 24, str(data.get("good_badge", "AFTER - AI STUDIO"))[:22], theme["good_soft"], theme["good"], font_size=16, dot=theme["good"])
         good_items = data.get("good_items") or ["Full reel ready in 3 minutes flat", "Auto-scheduled at peak hours", "Data-backed viral hooks & SEO"]
         for i, it in enumerate(good_items[:3]):
             gp = ease_out_cubic(prog(t, 0.28 + i * 0.09, 0.42 + i * 0.09))
             if gp <= 0.01:
                 continue
             iy = ny + 84 + i * 74 + int(lerp(14, 0, gp))
-            d.rounded_rectangle((nx + 28, iy, nx + nw - 28, iy + 58), radius=14, fill=(236, 253, 245, 255))
-            d.ellipse((nx + 44, iy + 15, nx + 72, iy + 43), fill=(*GREEN, 255))
-            draw_check_icon(d, nx + 58, iy + 29, size=10, color=(255, 255, 255), width=3)
+            d.rounded_rectangle((nx + 28, iy, nx + nw - 28, iy + 58), radius=14, fill=(*theme["surface_sub"], 255))
+            d.ellipse((nx + 44, iy + 15, nx + 72, iy + 43), fill=(*theme["good"], 255))
+            draw_check_icon(d, nx + 58, iy + 29, size=10, color=_btn_fg(theme["good"]), width=3)
             txt, f = fit_text(d, str(it), "bold", 21, 15, nw - 126)
-            d.text((nx + 88, iy + 16), txt, font=f, fill=(*TEXT_DARK, 255))
+            d.text((nx + 88, iy + 16), txt, font=f, fill=(*theme["text_dark"], 255))
 
-def render_feature_cards(canvas: Image.Image, data: dict[str, Any], t: float, fidx: int) -> None:
+def render_feature_cards(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     d = ImageDraw.Draw(canvas)
     title, tf = fit_text(d, str(data.get("title", "Automated Weekly Workflow")), "bold", 33, 22, W - 80)
     tw, _ = text_size(d, title, tf)
-    d.text(((W - tw) // 2, 160), title, font=tf, fill=(*TEXT_DARK, 255))
+    d.text(((W - tw) // 2, 160), title, font=tf, fill=(*theme["text_dark"], 255))
 
     cards = data.get("cards") or [
         {"tag": "MON", "title": "Viral Script & Hook", "sub": "Auto-researched trending topic", "status": "Done", "color": "blue"},
@@ -945,22 +1228,20 @@ def render_feature_cards(canvas: Image.Image, data: dict[str, Any], t: float, fi
         {"tag": "SUN", "title": "Analytics Report", "sub": "Retention & growth insights", "status": "Ready", "color": "amber"},
     ]
     palette = {
-        "blue": (BLUE, BLUE_SOFT),
-        "green": (GREEN, GREEN_SOFT),
-        "purple": (PURPLE, PURPLE_SOFT),
-        "amber": (AMBER, AMBER_SOFT),
-        "red": (RED, RED_SOFT),
+        "blue": (theme["accent"], theme["accent_soft"]),
+        "green": (theme["good"], theme["good_soft"]),
+        "purple": (theme["accent2"], theme["accent2_soft"]),
+        "amber": (theme["amber"], theme["amber_soft"]),
+        "red": (theme["bad"], theme["bad_soft"]),
     }
     for i, c in enumerate(cards[:4]):
         p = ease_out_back(prog(t, 0.08 + i * 0.14, 0.28 + i * 0.14))
         if p <= 0.01:
             continue
-        x = 52
-        y = 242 + i * 172 + int(lerp(42, 0, p))
-        cw, ch = 616, 146
-        paste_card(canvas, x, y, cw, ch, radius=26)
+        x, y, cw, ch = 52, 242 + i * 172 + int(lerp(42, 0, p)), 616, 146
+        paste_card(canvas, theme, x, y, cw, ch)
         d = ImageDraw.Draw(canvas)
-        fg, bg = palette.get(str(c.get("color", "blue")), (BLUE, BLUE_SOFT))
+        fg, bg = palette.get(str(c.get("color", "blue")), (theme["accent"], theme["accent_soft"]))
         d.rounded_rectangle((x + 24, y + 28, x + 114, y + 118), radius=22, fill=(*bg, 255))
         tag, tgf = fit_text(d, str(c.get("tag", f"0{i+1}"))[:5], "bold", 23, 15, 78)
         ttw, tth = text_size(d, tag, tgf)
@@ -968,60 +1249,61 @@ def render_feature_cards(canvas: Image.Image, data: dict[str, Any], t: float, fi
 
         ct, ctf = fit_text(d, str(c.get("title", "")), "bold", 24, 17, cw - 275)
         cs, csf = fit_text(d, str(c.get("sub", "")), "reg", 18, 14, cw - 275)
-        d.text((x + 136, y + 34), ct, font=ctf, fill=(*TEXT_DARK, 255))
-        d.text((x + 136, y + 74), cs, font=csf, fill=(*TEXT_MUTED, 255))
+        d.text((x + 136, y + 34), ct, font=ctf, fill=(*theme["text_dark"], 255))
+        d.text((x + 136, y + 74), cs, font=csf, fill=(*theme["text_muted"], 255))
 
         st = str(c.get("status", "Done"))[:10]
-        draw_pill(d, x + cw - 126, y + 52, st, GREEN_SOFT, (5, 150, 105), font_size=15, pad_x=14, pad_y=7)
+        draw_pill(d, x + cw - 126, y + 52, st, theme["good_soft"], theme["good"], font_size=15, pad_x=14, pad_y=7)
 
-def render_viral_cta(canvas: Image.Image, data: dict[str, Any], t: float, fidx: int) -> None:
+def render_viral_cta(canvas: Image.Image, theme: dict[str, Any], data: dict[str, Any], t: float, fidx: int) -> None:
     enter = ease_out_back(prog(t, 0.0, 0.16))
     y_off = int(lerp(50, 0, enter))
 
     px, py, pw, ph = 56, 210 + y_off, 608, 176
-    paste_card(canvas, px, py, pw, ph, radius=30)
+    paste_card(canvas, theme, px, py, pw, ph)
     d = ImageDraw.Draw(canvas)
-    d.ellipse((px + 30, py + 40, px + 126, py + 136), fill=(*BLUE, 255))
+    d.ellipse((px + 30, py + 40, px + 126, py + 136), fill=(*theme["accent"], 255))
     initials = _clean_glyphs(data.get("initials", "TW"))[:2].upper() or "TW"
     iw, ih = text_size(d, initials, get_font("bold", 36))
-    d.text((px + 78 - iw // 2, py + 88 - ih // 2 - 2), initials, font=get_font("bold", 36), fill=(255, 255, 255, 255))
+    d.text((px + 78 - iw // 2, py + 88 - ih // 2 - 2), initials, font=get_font("bold", 36), fill=(*_btn_fg(theme["accent"]), 255))
 
     hnd, hf = fit_text(d, str(data.get("handle", "@TechWadh")), "bold", 27, 19, pw - 320)
     bio, bf = fit_text(d, str(data.get("bio", "Daily AI & Automation Reels")), "reg", 19, 15, pw - 320)
-    d.text((px + 148, py + 48), hnd, font=hf, fill=(*TEXT_DARK, 255))
-    d.text((px + 148, py + 90), bio, font=bf, fill=(*TEXT_MUTED, 255))
+    d.text((px + 148, py + 48), hnd, font=hf, fill=(*theme["text_dark"], 255))
+    d.text((px + 148, py + 90), bio, font=bf, fill=(*theme["text_muted"], 255))
 
     followed = t >= 0.34
     fbtn_cx, fbtn_cy = px + pw - 96, py + 88
     f_scale = 0.90 if 0.31 <= t <= 0.36 else 1.0
-    draw_button(d, fbtn_cx, fbtn_cy, 146, 52, "Following" if followed else "Follow", (15, 23, 42) if followed else BLUE, scale=f_scale, radius=26, font_size=20)
+    f_bg = theme["surface_sub"] if followed else theme["accent"]
+    draw_button(d, fbtn_cx, fbtn_cy, 146, 52, "Following" if followed else "Follow", f_bg, theme["text_dark"] if followed else None, scale=f_scale, radius=26, font_size=20)
 
     cx, cy, cw, ch = 56, 430 + y_off, 608, 365
-    paste_card(canvas, cx, cy, cw, ch, radius=30)
+    paste_card(canvas, theme, cx, cy, cw, ch)
     d = ImageDraw.Draw(canvas)
     ct, ctf = fit_text(d, str(data.get("cta_title", "Get Full Setup Link in DM")), "bold", 27, 20, cw - 68)
     cs, csf = fit_text(d, str(data.get("cta_sub", "Comment the keyword below:")), "reg", 20, 16, cw - 68)
-    d.text((cx + 34, cy + 34), ct, font=ctf, fill=(*TEXT_DARK, 255))
-    d.text((cx + 34, cy + 78), cs, font=csf, fill=(*TEXT_MUTED, 255))
+    d.text((cx + 34, cy + 34), ct, font=ctf, fill=(*theme["text_dark"], 255))
+    d.text((cx + 34, cy + 78), cs, font=csf, fill=(*theme["text_muted"], 255))
 
-    d.rounded_rectangle((cx + 34, cy + 138, cx + cw - 34, cy + 216), radius=20, fill=(*SURFACE_SUB, 255), outline=(*(BLUE if t >= 0.44 else BORDER), 255), width=3 if t >= 0.44 else 2)
+    d.rounded_rectangle((cx + 34, cy + 138, cx + cw - 34, cy + 216), radius=20, fill=(*theme["surface_sub"], 255), outline=(*(theme["accent"] if t >= 0.44 else theme["border"]), 255), width=3 if t >= 0.44 else 2)
     keyword = str(data.get("keyword", "YOUTUBE"))
-    draw_typing_text(d, cx + 56, cy + 162, keyword, prog(t, 0.44, 0.66), get_font("bold", 27, keyword), BLUE, "Add a comment...", True, fidx, cw - 112)
+    draw_typing_text(d, theme, cx + 56, cy + 162, keyword, prog(t, 0.44, 0.66), get_font("bold", 27, keyword), theme["accent"], "Add a comment...", True, fidx, cw - 112)
 
     posted = t >= 0.78
     pbtn_cx, pbtn_cy = cx + cw // 2, cy + 288
     p_scale = 0.92 if 0.75 <= t <= 0.80 else 1.0
-    draw_button(d, pbtn_cx, pbtn_cy, cw - 68, 62, "Posted - Check DM!" if posted else "Post Comment", GREEN if posted else BLUE, scale=p_scale, radius=18, font_size=23, checked=posted)
+    draw_button(d, pbtn_cx, pbtn_cy, cw - 68, 62, "Posted - Check DM!" if posted else "Post Comment", theme["good"] if posted else theme["accent"], scale=p_scale, radius=18, font_size=23, checked=posted)
 
     if t < 0.46:
         p1 = ease_in_out_cubic(prog(t, 0.08, 0.31))
-        draw_cursor(canvas, lerp(px + 200, fbtn_cx, p1), lerp(py + 220, fbtn_cy, p1), prog(t, 0.32, 0.46) if t >= 0.32 else -1.0)
+        draw_cursor(canvas, theme, lerp(px + 200, fbtn_cx, p1), lerp(py + 220, fbtn_cy, p1), prog(t, 0.32, 0.46) if t >= 0.32 else -1.0)
     else:
         p2 = ease_in_out_cubic(prog(t, 0.56, 0.75))
-        draw_cursor(canvas, lerp(fbtn_cx, pbtn_cx + 20, p2), lerp(fbtn_cy, pbtn_cy + 4, p2), prog(t, 0.76, 0.96) if t >= 0.76 else -1.0)
+        draw_cursor(canvas, theme, lerp(fbtn_cx, pbtn_cx + 20, p2), lerp(fbtn_cy, pbtn_cy + 4, p2), prog(t, 0.76, 0.96) if t >= 0.76 else -1.0)
 
     if t >= 0.80:
-        draw_toast(canvas, str(data.get("toast", "Link sent to your DM!")), prog(t, 0.80, 0.92))
+        draw_toast(canvas, theme, str(data.get("toast", "Link sent to your DM!")), prog(t, 0.80, 0.92))
 
 SCENE_RENDERERS = {
     "hero_metrics": render_hero_metrics,
@@ -1033,19 +1315,59 @@ SCENE_RENDERERS = {
     "comparison_split": render_comparison_split,
     "feature_cards": render_feature_cards,
     "viral_cta": render_viral_cta,
+    "kinetic_hook": render_kinetic_hook,
+    "lockscreen_alerts": render_lockscreen_alerts,
+    "code_terminal": render_code_terminal,
+    "editorial_quote": render_editorial_quote,
+    "step_timeline": render_step_timeline,
 }
 
 SCENE_CLICK_TIMES = {
     "hero_metrics": [0.04],
     "app_search": [0.71],
     "form_create": [0.71],
-    "connect_modal": [0.15, 0.26, 0.37, 0.48, 0.71],
+    "connect_modal": [0.14, 0.25, 0.36, 0.47, 0.71],
     "prompt_copy": [0.41, 0.77],
-    "chat_demo": [0.46, 0.83],
-    "comparison_split": [0.26, 0.42],
+    "chat_demo": [0.43, 0.83],
+    "comparison_split": [0.25, 0.42],
     "feature_cards": [0.10, 0.24, 0.38, 0.52],
     "viral_cta": [0.33, 0.77],
+    "kinetic_hook": [0.08, 0.22, 0.36],
+    "lockscreen_alerts": [0.11, 0.29, 0.47, 0.65],
+    "code_terminal": [0.12, 0.80],
+    "editorial_quote": [0.12, 0.34],
+    "step_timeline": [0.14, 0.30, 0.46, 0.62],
 }
+
+# ---------------------------------------------------------------------------
+# 5 Multi-Style Scene Transitions (applied BEFORE captions -> zero ghosting)
+# ---------------------------------------------------------------------------
+
+def apply_transition(prev_img: Image.Image, curr_img: Image.Image, p: float, kind: str) -> Image.Image:
+    p = ease_out_cubic(clamp(p))
+    if kind == "hard_cut":
+        return curr_img
+    if kind == "crossfade":
+        return Image.blend(prev_img, curr_img, p)
+    if kind == "slide_left":
+        out = Image.new("RGBA", (W, H))
+        dx = int(W * p)
+        out.paste(prev_img, (-dx, 0))
+        out.paste(curr_img, (W - dx, 0))
+        return out
+    if kind == "slide_up":
+        out = Image.new("RGBA", (W, H))
+        dy = int(H * p)
+        out.paste(prev_img, (0, -dy))
+        out.paste(curr_img, (0, H - dy))
+        return out
+    if kind == "zoom_punch":
+        scale = lerp(1.08, 1.0, p)
+        nw, nh = int(W * scale), int(H * scale)
+        zoomed = curr_img.resize((nw, nh), Image.BILINEAR)
+        crop = zoomed.crop(((nw - W) // 2, (nh - H) // 2, (nw + W) // 2, (nh + H) // 2))
+        return Image.blend(prev_img, crop, p)
+    return Image.blend(prev_img, curr_img, p)
 
 # ---------------------------------------------------------------------------
 # Procedural UI Click / Pop + Soft Transition Whoosh SFX Synthesizer
@@ -1069,7 +1391,7 @@ def synthesize_sfx_wav(
             if 0 <= idx < n_samples:
                 t = i / sr
                 env = math.exp(-t * 90.0)
-                val = 0.26 * env * (math.sin(2 * math.pi * 680 * t) + 0.5 * math.sin(2 * math.pi * 1360 * t))
+                val = 0.25 * env * (math.sin(2 * math.pi * 680 * t) + 0.5 * math.sin(2 * math.pi * 1360 * t))
                 buf[idx] = max(-0.95, min(0.95, buf[idx] + val))
 
     whoosh_len = int(0.18 * sr)
@@ -1165,6 +1487,7 @@ def render_project(
     progress_file: Path | None = None,
     scene_audios: list[Path | None] | None = None,
     bgm_path: Path | None = None,
+    recent_themes: list[str] | None = None,
 ) -> dict[str, Any]:
     scenes = spec.get("scenes", [])
     if not scenes:
@@ -1173,6 +1496,14 @@ def render_project(
     out_mp4 = Path(out_mp4).resolve()
     out_mp4.parent.mkdir(parents=True, exist_ok=True)
     handle = str(spec.get("handle", "")).strip()
+
+    theme = ui_themes.pick_theme(
+        family=str(spec.get("concept_family", "")),
+        recent_ids=recent_themes,
+        explicit_id=spec.get("theme_id"),
+        seed_text=f"{spec.get('title', '')} {scenes[0].get('caption', '')}",
+    )
+    trans_kind = str(spec.get("transition") or theme["transition"])
 
     plan = []
     cur_t = 0.0
@@ -1256,42 +1587,43 @@ def render_project(
         assert proc.stdin is not None
         cover_saved = False
         global_frame = 0
-        prev_last_rgb: Image.Image | None = None
+        prev_ui_rgba: Image.Image | None = None
 
         try:
             for idx, stype, sc, n_frames, _ in plan:
                 if progress_file is not None:
-                    atomic_write(progress_file, {"scene": idx + 1, "of": len(plan), "type": stype})
+                    atomic_write(progress_file, {"scene": idx + 1, "of": len(plan), "type": stype, "theme": theme["id"]})
                 renderer = SCENE_RENDERERS[stype]
                 caption = str(sc.get("caption", ""))
                 data = sc.get("data", {})
-                last_rgb_this: Image.Image | None = None
+                last_ui_this: Image.Image | None = None
 
                 for fi in range(n_frames):
                     t_norm = fi / max(1, n_frames - 1)
                     overall_p = global_frame / max(1, total_frames - 1)
-                    canvas = make_bg_frame(global_frame / FPS)
-                    renderer(canvas, data, t_norm, global_frame)
-                    draw_hud(canvas, overall_p, idx, len(plan), handle)
-                    if caption:
-                        draw_captions(canvas, caption, t_norm)
-                    rgb = canvas.convert("RGB")
+                    ui_canvas = make_bg_frame(theme)
+                    renderer(ui_canvas, theme, data, t_norm, global_frame)
+                    last_ui_this = ui_canvas
 
-                    if prev_last_rgb is not None and fi < TRANS_FRAMES:
-                        alpha = ease_out_cubic((fi + 1) / (TRANS_FRAMES + 1))
-                        out_frame = Image.blend(prev_last_rgb, rgb, alpha)
+                    # Transition applies ONLY to UI layer -> zero caption ghosting
+                    if prev_ui_rgba is not None and fi < TRANS_FRAMES:
+                        composed = apply_transition(prev_ui_rgba, ui_canvas, (fi + 1) / (TRANS_FRAMES + 1), trans_kind)
                     else:
-                        out_frame = rgb
+                        composed = ui_canvas.copy()
+
+                    draw_hud(composed, theme, overall_p, idx, len(plan), handle)
+                    if caption:
+                        draw_captions(composed, theme, caption, t_norm)
+                    rgb = composed.convert("RGB")
 
                     if cover_jpg and not cover_saved and idx == 0 and fi == int(n_frames * 0.65):
-                        out_frame.resize((OUT_W, OUT_H), LANCZOS).save(cover_jpg, quality=92)
+                        rgb.resize((OUT_W, OUT_H), LANCZOS).save(cover_jpg, quality=92)
                         cover_saved = True
 
-                    proc.stdin.write(out_frame.tobytes())
-                    last_rgb_this = rgb
+                    proc.stdin.write(rgb.tobytes())
                     global_frame += 1
 
-                prev_last_rgb = last_rgb_this
+                prev_ui_rgba = last_ui_this
         finally:
             proc.stdin.close()
 
@@ -1301,6 +1633,11 @@ def render_project(
 
     return {
         "version": VERSION,
+        "theme_id": theme["id"],
+        "concept_family": theme["family"],
+        "transition": trans_kind,
+        "caption_style": theme["caption_style"],
+        "total_themes_available": len(ui_themes.THEMES),
         "output": str(out_mp4),
         "duration": round(total_dur, 2),
         "frames": global_frame,
@@ -1346,9 +1683,17 @@ def run_inforeel_job(job_dir: Path, preview: bool = False) -> None:
             brand = read_json(job_dir / "brand.snapshot.json", {}) or {}
             handle = str(brand.get("handle", "")).strip()
 
+            # Anti-repeat theme history ledger
+            assets_dir = job_dir.parent / "assets"
+            assets_dir.mkdir(parents=True, exist_ok=True)
+            hist_file = assets_dir / "ui_studio_history.json"
+            hist = read_json(hist_file, [])
+            recent_ids = [h.get("theme_id") for h in hist if isinstance(h, dict) and h.get("job") != job_dir.name]
+
             default_cycle = [
-                "hero_metrics", "app_search", "form_create", "connect_modal",
-                "prompt_copy", "chat_demo", "comparison_split", "feature_cards", "viral_cta",
+                "kinetic_hook", "comparison_split", "app_search", "step_timeline",
+                "lockscreen_alerts", "code_terminal", "editorial_quote", "chat_demo",
+                "feature_cards", "viral_cta",
             ]
             spec_scenes = []
             scene_audios: list[Path | None] = []
@@ -1368,15 +1713,20 @@ def run_inforeel_job(job_dir: Path, preview: bool = False) -> None:
                 })
                 scene_audios.append(find_scene_audio(job_dir, i + 1))
 
-            spec = {"title": str(plan_obj.get("title_en", "")), "handle": handle, "scenes": spec_scenes}
+            spec = {
+                "title": str(plan_obj.get("title_en", "")),
+                "concept_family": str(plan_obj.get("concept_family", "")),
+                "theme_id": plan_obj.get("theme_id"),
+                "handle": handle,
+                "scenes": spec_scenes,
+            }
             out_mp4 = job_dir / ("ui_studio_preview.mp4" if preview else "final.mp4")
             cover_jpg = None if preview else (job_dir / "cover.jpg")
 
             bgm = None
             if not preview:
-                assets = job_dir.parent / "assets"
                 for name in ("bgm_tech.mp3", "bgm_upbeat.mp3", "bgm_calm.mp3", "bgm.mp3"):
-                    cand = assets / name
+                    cand = assets_dir / name
                     if cand.is_file() and cand.stat().st_size > 2000:
                         bgm = cand
                         break
@@ -1389,10 +1739,14 @@ def run_inforeel_job(job_dir: Path, preview: bool = False) -> None:
                 progress_file=progress_file,
                 scene_audios=scene_audios,
                 bgm_path=bgm,
+                recent_themes=recent_ids,
             )
             if not preview:
                 write_social_files(job_dir, plan_obj)
                 atomic_write(job_dir / "ui_studio_layout.json", info)
+                hist = [h for h in hist if isinstance(h, dict) and h.get("job") != job_dir.name]
+                hist.append({"job": job_dir.name, "theme_id": info["theme_id"], "family": info["concept_family"]})
+                atomic_write(hist_file, hist[-40:])
             atomic_write(status_file, "OK")
         except Exception as e:
             atomic_write(status_file, "ERROR " + str(e)[-1200:])
@@ -1403,7 +1757,7 @@ def main() -> None:
         run_inforeel_job(Path(sys.argv[2]), preview="--preview" in sys.argv[3:])
         return
     if len(sys.argv) == 2 and sys.argv[1] == "--probe":
-        print(f"{VERSION} pillow")
+        print(f"{VERSION} pillow themes={len(ui_themes.THEMES)}")
         return
     if len(sys.argv) < 3:
         print("Usage:\n  python ui_studio.py --job <job_dir> [--preview]\n  python ui_studio.py <spec.json> <output.mp4> [--preview] [--cover cover.jpg]")
