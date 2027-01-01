@@ -1351,7 +1351,10 @@ function openModeControlsDialog(modeKey){
     "🧩 Structural Engines (Toggle)",
     "📊 HUD Style: " + c.hud,
     "🎬 Transition: " + c.transition,
-    "💬 Caption Style: " + c.caption
+    "💬 Caption Style: " + c.caption,
+    "🎙 Voice API: " + ((_readAllModeControls()[modeKey]||{}).voice_provider || "auto"),
+    "👨 Speaker A Voice",
+    "👩 Speaker B Voice"
   ];
   var pick = dialogs.select(def.label + " — Controls", opts);
   if (pick === 0){
@@ -1372,7 +1375,42 @@ function openModeControlsDialog(modeKey){
   } else if (pick === 5){
     var i = dialogs.select("Select Caption Style", def.captions);
     if (i >= 0) setModeControl(modeKey, "caption", def.captions[i]);
+  } else if (pick === 6){
+    var i = dialogs.select("Select Voice API Provider", VOICE_PROVIDERS);
+    if (i >= 0) setModeControl(modeKey, "voice_provider", VOICE_PROVIDERS[i]);
+  } else if (pick === 7){
+    _pickVoiceForSpeaker(modeKey, "speaker_a", "Speaker A");
+  } else if (pick === 8){
+    _pickVoiceForSpeaker(modeKey, "speaker_b", "Speaker B");
   }
+}
+
+
+var VOICE_PROVIDERS = ["auto", "sarvam", "elevenlabs", "edge"];
+var VOICE_CATALOG = {
+  sarvam: ["shubh", "priya", "arvind", "amol", "anushka", "karun"],
+  elevenlabs: ["adam", "rachel", "antoni", "bella", "josh"],
+  edge: ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural", "en-IN-PrabhatNeural", "en-IN-NeerjaNeural"]
+};
+
+function _pickVoiceForSpeaker(modeKey, slot, label){
+  var provIdx = dialogs.select(label + " — API Provider", VOICE_PROVIDERS);
+  if (provIdx < 0) return;
+  var prov = VOICE_PROVIDERS[provIdx];
+  var all = _readAllModeControls();
+  if (!all[modeKey]) all[modeKey] = {};
+  if (prov === "auto") {
+    all[modeKey][slot] = { provider: "auto", voice: "auto" };
+    _writeAllModeControls(all);
+    toast(label + ": Auto");
+    return;
+  }
+  var voices = VOICE_CATALOG[prov] || ["auto"];
+  var vIdx = dialogs.select(label + " (" + prov + ") — Voice", voices);
+  if (vIdx < 0) return;
+  all[modeKey][slot] = { provider: prov, voice: voices[vIdx] };
+  _writeAllModeControls(all);
+  toast(label + ": " + prov + " · " + voices[vIdx]);
 }
 function fetchWebImage(scene, index, prefix) {
   var q = String(scene.search_query || scene.caption_en || scene.visual || "").trim();
