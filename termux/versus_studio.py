@@ -15,7 +15,7 @@ from versus_themes import VERSUS_THEMES
 from versus_map_helper import build_flag_map_canvas
 
 W, H = 1080, 1920
-FPS = 30
+FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
 os.makedirs(WORK_DIR, exist_ok=True)
 
@@ -119,27 +119,33 @@ def get_audio_duration(audio_path, default_dur=3.0):
         return default_dur
 
 
-def load_cutout(path, target_size=(780, 780)):
+def load_cutout(path, target_size=(740, 740)):
     if not path or not os.path.exists(path):
         return None
     try:
         img = Image.open(path).convert("RGBA")
-        return ImageOps.contain(img, target_size, Image.Resampling.LANCZOS)
+        img = ImageOps.contain(img, target_size, Image.Resampling.LANCZOS)
+        pad = 36
+        canvas = Image.new("RGBA", (img.width + pad * 2, img.height + pad * 2), (0, 0, 0, 0))
+        shadow_mask = img.split()[3].filter(ImageFilter.GaussianBlur(radius=12))
+        shadow_img = Image.new("RGBA", img.size, (0, 0, 0, 165))
+        canvas.paste(shadow_img, (pad, pad + 16), shadow_mask)
+        canvas.paste(img, (pad, pad), img)
+        return canvas
     except Exception:
         return None
 
 
 def apply_camera_motion(bg_img, t_local, duration, side):
-    """Smooth map zoom-in + subtle horizontal pan camera movement."""
+    """Fast crop-first map zoom-in + subtle horizontal pan."""
     p = ease_in_out(t_local / max(0.1, duration))
     zoom = 1.02 + 0.12 * p
-    zw, zh = int(W * zoom), int(H * zoom)
-    zoomed = bg_img.resize((zw, zh), Image.Resampling.BILINEAR)
+    cw, ch = int(W / zoom), int(H / zoom)
     pan_dir = -1 if side == "left" else 1
-    dx = int(pan_dir * (zw - W) * 0.28 * (p - 0.5))
-    left = max(0, min(zw - W, (zw - W) // 2 + dx))
-    top = max(0, min(zh - H, (zh - H) // 2))
-    return zoomed.crop((left, top, left + W, top + H))
+    dx = int(pan_dir * (W - cw) * 0.28 * (p - 0.5))
+    left = max(0, min(W - cw, (W - cw) // 2 + dx))
+    top = max(0, min(H - ch, (H - ch) // 2))
+    return bg_img.crop((left, top, left + cw, top + ch)).resize((W, H), Image.Resampling.BILINEAR)
 
 
 def draw_shadow_text(draw, xy, text, font, fill=(255, 255, 255), shadow=(0, 0, 0), offset=6):
@@ -164,15 +170,16 @@ def render_beat_frame(beat, side_labels, theme, t_local, duration, bg_cache):
     pop = ease_out_cubic(t_local / 0.42)
     asset = beat.get("_asset")
     if asset:
-        scale = 0.72 + 0.28 * pop
-        aw = max(1, int(asset.width * scale))
-        ah = max(1, int(asset.height * scale))
-        scaled = asset.resize((aw, ah), Image.Resampling.LANCZOS)
+        if pop < 0.99:
+            scale = 0.76 + 0.24 * pop
+            aw = max(1, int(asset.width * scale))
+            ah = max(1, int(asset.height * scale))
+            scaled = asset.resize((aw, ah), Image.Resampling.BILINEAR)
+        else:
+            scaled = asset
+            aw, ah = asset.width, asset.height
         ax = (W - aw) // 2
-        ay = int(500 + (1.0 - pop) * 70 + (740 - ah) // 2)
-        shadow_mask = scaled.split()[3].filter(ImageFilter.GaussianBlur(radius=14))
-        shadow_img = Image.new("RGBA", scaled.size, (0, 0, 0, 175))
-        img.paste(shadow_img, (ax, ay + 18), shadow_mask)
+        ay = int(480 + (1.0 - pop) * 65 + (780 - ah) // 2)
         img.paste(scaled, (ax, ay), scaled)
 
     # 3. Bold Kinetic Title (Reference Style: Yellow brush-highlight strip + white shadow sub-text)

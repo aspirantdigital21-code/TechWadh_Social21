@@ -1,3 +1,4 @@
+from concurrent.futures import ThreadPoolExecutor
 import io
 import json
 import math
@@ -122,28 +123,32 @@ def _fetch_tile_background(cx, cy, zoom, width, height):
     if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 40:
         return canvas, center_px, center_py, n
 
-    for tx in range(tx0, tx1 + 1):
-        for ty in range(ty0, ty1 + 1):
-            if ty < 0 or ty >= n:
-                continue
-            tx_wrap = tx % n
-            base_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
-            lbl_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
+    coords = [(tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1) if 0 <= ty < n]
+
+    def _load_tile(pair):
+        tx, ty = pair
+        tx_wrap = tx % n
+        base_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
+        lbl_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
+        try:
+            tile = Image.open(io.BytesIO(_fetch_bytes(base_url, timeout=8))).convert("RGBA")
             try:
-                tile = Image.open(io.BytesIO(_fetch_bytes(base_url, timeout=8))).convert("RGBA")
-                try:
-                    lbl = Image.open(io.BytesIO(_fetch_bytes(lbl_url, timeout=6))).convert("RGBA")
-                    tile = Image.alpha_composite(tile, lbl)
-                except Exception:
-                    pass
-                tile = tile.convert("RGB")
-                if tile.size != (TILE_SZ, TILE_SZ):
-                    tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.LANCZOS)
-                paste_x = int(round(tx * TILE_SZ - left_px))
-                paste_y = int(round(ty * TILE_SZ - top_px))
-                canvas.paste(tile, (paste_x, paste_y))
+                lbl = Image.open(io.BytesIO(_fetch_bytes(lbl_url, timeout=6))).convert("RGBA")
+                tile = Image.alpha_composite(tile, lbl)
             except Exception:
                 pass
+            tile = tile.convert("RGB")
+            if tile.size != (TILE_SZ, TILE_SZ):
+                tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.BILINEAR)
+            return tx, ty, tile
+        except Exception:
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as ex:
+        for res in ex.map(_load_tile, coords):
+            if res:
+                tx, ty, tile = res
+                canvas.paste(tile, (int(round(tx * TILE_SZ - left_px)), int(round(ty * TILE_SZ - top_px))))
     return canvas, center_px, center_py, n
 
 

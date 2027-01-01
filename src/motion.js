@@ -88,7 +88,7 @@ function finishMotion(){
     setBadge("MP4");phase("Versus Studio 1080p export");
     invoke("python",[C.home+"/.newsreel/versus_studio.py",job+"/plan.json",job+"/versus_final.mp4"]);
     var _out=job+"/versus_final.mp4",_t0=Date.now(),_last=-1,_same=0;
-    while(Date.now()-_t0<240000){
+    while(Date.now()-_t0<600000){
       sleep(2000);var _sec=Math.round((Date.now()-_t0)/1000);
       if(files.exists(_out)){
         var _sz=new java.io.File(_out).length();
