@@ -84,6 +84,24 @@ function motionReview(p){
   }
 }
 function finishMotion(){
+  if(typeof isVersusStudioJob==="function"&&isVersusStudioJob(job)){
+    setBadge("MP4");phase("Versus Studio 1080p export");
+    invoke("python",[C.home+"/.newsreel/versus_studio.py",job+"/plan.json",job+"/versus_final.mp4"]);
+    var _out=job+"/versus_final.mp4",_t0=Date.now(),_last=-1,_same=0;
+    while(Date.now()-_t0<240000){
+      sleep(2000);var _sec=Math.round((Date.now()-_t0)/1000);
+      if(files.exists(_out)){
+        var _sz=new java.io.File(_out).length();
+        if(_sz>50000&&_sz===_last){_same++;if(_same>=2){phase("Versus Studio done · "+_sec+"s ("+Math.round(_sz/1024)+"KB)");break;}}
+        else{_last=_sz;_same=0;}
+      }
+      phase("Versus Studio render · "+_sec+"s");
+    }
+    if(!files.exists(_out))fail("Versus Studio render failed — versus_final.mp4 missing");
+    files.copy(_out,job+"/final.mp4");
+    media.scanFile(job+"/final.mp4");phase("Versus Studio MP4 ready");setBadge("DONE");completedActions(job);
+    return;
+  }
   if(typeof isDebateStudioJob==="function"&&isDebateStudioJob(job)){
     setBadge("MP4");phase("Debate Studio 1080p export");
     invoke("python",[C.home+"/.newsreel/debate_studio.py","--job",job]);
