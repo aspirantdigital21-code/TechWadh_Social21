@@ -1258,6 +1258,13 @@ function modeEnginesMenu(modeKey){
 var MODE_CONTROLS_PATH = "/sdcard/Movies/NewsReel/assets/mode_controls.json";
 
 var MODE_CONTROL_DEFS = {
+  debate_studio: {
+    label: "Dual-Voice Debate / Podcast 1.0",
+    themes: ["auto", "midnight_studio", "podcast_noir", "crimson_clash", "emerald_room", "amber_lounge", "indigo_broadcast", "slate_newsroom", "cream_editorial", "violet_mic", "graphite_pro"],
+    huds: ["auto", "top_progress", "live_badge", "speaker_pill", "minimal_clean"],
+    transitions: ["auto", "slide_fade", "whip_slide", "zoom_punch", "hard_cut"],
+    captions: ["auto", "speaker_bar", "highlight_pill", "bold_halo", "kinetic_pop"]
+  },
   motion: {
     label: "Motion Graphics Studio 5.2",
     themes: ["auto", "midnight_blue", "charcoal_gold", "clean_ivory", "emerald_dark", "crimson_slate", "violet_neon"],
@@ -4921,6 +4928,29 @@ function finishSketchStudio(){
   if(!r||r.version!=="1.0.0")fail("Missing Minimal Sketch render audit; check helpers.");
   job=titleFolder(job);storages.create("newsreel-v1").remove("pending");
   media.scanFile(job+"/final.mp4");phase("Minimal Sketch MP4 + cover + captions ready");setBadge("DONE");completedActions(job);
+}
+// Dual-Voice Debate / Podcast Studio 1.0 (120 Themes · 10 Engines · Sarvam/ElevenLabs/Edge)
+function isDebateStudioJob(dir){ return !!(dir && readJson(dir+"/input.json",{}).debate_studio); }
+function debateStudioInputMenu(){
+  while(true){
+    var sum = typeof modeControlsSummary==="function" ? modeControlsSummary("debate_studio") : "Auto (All)";
+    var c = sheet("Debate / Podcast 1.0 · " + sum, [
+      "Topic / debate",
+      "Article link",
+      "Controls [" + sum + "]"
+    ]);
+    if (c < 0) return;
+    if (c === 2){
+      if (typeof openModeControlsDialog==="function") openModeControlsDialog("debate_studio");
+      continue;
+    }
+    var input = { debate_studio: true, motion_graphics: true };
+    var t = dialogs.rawInput(c === 0 ? "Debate topic likho (e.g. AI vs Human Jobs)" : "Article URL paste karo", "");
+    if (t === null || !String(t).trim()) return;
+    if (c === 0) input.topic = String(t).trim(); else input.url = String(t).trim();
+    runJob(false, input);
+    return;
+  }
 }
 // 5.1.8 requires matching Termux helpers. A visible shared marker is written only after installation.
 function ensureStudioRuntime(){
