@@ -127,9 +127,16 @@ def _fetch_tile_background(cx, cy, zoom, width, height):
             if ty < 0 or ty >= n:
                 continue
             tx_wrap = tx % n
-            url = f"https://basemaps.cartocdn.com/dark_all/{zoom}/{tx_wrap}/{ty}@2x.png"
+            base_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
+            lbl_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
             try:
-                tile = Image.open(io.BytesIO(_fetch_bytes(url, timeout=8))).convert("RGB")
+                tile = Image.open(io.BytesIO(_fetch_bytes(base_url, timeout=8))).convert("RGBA")
+                try:
+                    lbl = Image.open(io.BytesIO(_fetch_bytes(lbl_url, timeout=6))).convert("RGBA")
+                    tile = Image.alpha_composite(tile, lbl)
+                except Exception:
+                    pass
+                tile = tile.convert("RGB")
                 if tile.size != (TILE_SZ, TILE_SZ):
                     tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.LANCZOS)
                 paste_x = int(round(tx * TILE_SZ - left_px))
