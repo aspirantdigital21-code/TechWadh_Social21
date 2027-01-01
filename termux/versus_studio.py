@@ -287,16 +287,27 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
             "-i", "-",
         ]
         if audio_path and os.path.exists(audio_path):
-            cmd += ["-i", audio_path, "-c:a", "aac", "-shortest"]
+            cmd += ["-i", audio_path, "-af", "apad", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
+        else:
+            cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
         cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", seg_mp4]
 
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         frames = int(dur * FPS)
-        for i in range(frames):
-            frame = render_beat_frame(b, side_labels, theme, i / FPS, dur, bg_cache)
-            proc.stdin.write(frame.tobytes())
-        proc.stdin.close()
+        try:
+            for i in range(frames):
+                frame = render_beat_frame(b, side_labels, theme, i / FPS, dur, bg_cache)
+                proc.stdin.write(frame.tobytes())
+        except BrokenPipeError:
+            pass
+        try:
+            proc.stdin.close()
+        except Exception:
+            pass
+        err_bytes = proc.stderr.read()
         proc.wait()
+        if proc.returncode != 0:
+            raise RuntimeError(f"ffmpeg failed on beat {idx + 1}: {err_bytes.decode(errors='ignore')[-400:]}")
         segment_files.append(seg_mp4)
         print(f"  - Beat {idx + 1}/{len(beats)} ready ({dur:.1f}s)")
 
