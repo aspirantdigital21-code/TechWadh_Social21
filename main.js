@@ -4328,7 +4328,16 @@ function finishMotion(){
   if(typeof isDebateStudioJob==="function"&&isDebateStudioJob(job)){
     setBadge("MP4");phase("Debate Studio 1080p export");
     invoke("python",[C.home+"/.newsreel/debate_studio.py","--job",job]);
-    if(!files.exists(job+"/debate_final.mp4"))fail("Debate Studio render failed — debate_final.mp4 missing");
+    var _out=job+"/debate_final.mp4",_t0=Date.now(),_last=-1,_same=0;
+    while(Date.now()-_t0<360000){
+      sleep(2000);
+      if(files.exists(_out)){
+        var _sz=new java.io.File(_out).length();
+        if(_sz>10000&&_sz===_last){_same++;if(_same>=2)break;}
+        else{_last=_sz;_same=0;}
+      }
+    }
+    if(!files.exists(_out))fail("Debate Studio render failed — debate_final.mp4 missing");
     files.copy(job+"/debate_final.mp4",job+"/final.mp4");
     job=titleFolder(job);storages.create("newsreel-v1").remove("pending");
     media.scanFile(job+"/final.mp4");phase("Debate / Podcast MP4 ready");setBadge("DONE");completedActions(job);
