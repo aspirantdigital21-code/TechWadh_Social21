@@ -11,6 +11,7 @@ if BASE_DIR not in sys.path:
     sys.path.insert(0, BASE_DIR)
 
 from versus_themes import VERSUS_THEMES
+from versus_map_helper import build_flag_map_canvas
 
 W, H = 1080, 1920
 FPS = 30
@@ -33,15 +34,20 @@ def get_font(size):
     return ImageFont.load_default()
 
 
-F_XL = get_font(74)
-F_LG = get_font(54)
-F_MD = get_font(40)
+F_XL = get_font(78)
+F_LG = get_font(56)
+F_MD = get_font(42)
 F_SM = get_font(30)
 
 
-def ease_out(x):
+def ease_out_cubic(x):
     x = max(0.0, min(1.0, x))
     return 1 - (1 - x) ** 3
+
+
+def ease_in_out(x):
+    x = max(0.0, min(1.0, x))
+    return 3 * x * x - 2 * x * x * x
 
 
 def auto_fetch_image(query, out_path):
@@ -52,7 +58,6 @@ def auto_fetch_image(query, out_path):
     if not os.path.exists(imgsearch_py) or not query:
         return None
     try:
-        # Try calling imgsearch.py CLI with common flags/args
         for cmd in [
             [sys.executable, imgsearch_py, query, out_path],
             [sys.executable, imgsearch_py, "--query", query, "--out", out_path],
@@ -81,8 +86,6 @@ def auto_generate_tts(text, out_audio):
                     return out_audio
         except Exception:
             pass
-
-    # Direct fallback to edge-tts if installed in Termux
     if shutil.which("edge-tts"):
         try:
             cmd = ["edge-tts", "--voice", "hi-IN-MadhurNeural", "--text", text, "--write-media", out_audio]
@@ -110,13 +113,12 @@ def get_audio_duration(audio_path, default_dur=3.0):
             text=True,
             timeout=10,
         )
-        val = float(res.stdout.strip())
-        return max(1.8, val + 0.35)
+        return max(1.8, float(res.stdout.strip()) + 0.35)
     except Exception:
         return default_dur
 
 
-def load_asset(path, target_size=(760, 720)):
+def load_cutout(path, target_size=(760, 760)):
     if not path or not os.path.exists(path):
         return None
     try:
@@ -126,124 +128,124 @@ def load_asset(path, target_size=(760, 720)):
         return None
 
 
-def make_gradient_bg(color_top, color_bottom):
-    base = Image.new("RGB", (W, H), color_top)
-    draw = ImageDraw.Draw(base)
-    for y in range(0, H, 8):
-        ratio = y / float(H)
-        r = int(color_top[0] * (1 - ratio) + color_bottom[0] * ratio)
-        g = int(color_top[1] * (1 - ratio) + color_bottom[1] * ratio)
-        b = int(color_top[2] * (1 - ratio) + color_bottom[2] * ratio)
-        draw.rectangle([0, y, W, y + 8], fill=(r, g, b))
-    return base
+def apply_camera_motion(bg_img, t_local, duration, side):
+    """Smooth map zoom-in + subtle horizontal pan camera movement."""
+    p = ease_in_out(t_local / max(0.1, duration))
+    zoom = 1.04 + 0.10 * p
+    zw, zh = int(W * zoom), int(H * zoom)
+    zoomed = bg_img.resize((zw, zh), Image.Resampling.BILINEAR)
+    pan_dir = -1 if side == "left" else 1
+    dx = int(pan_dir * (zw - W) * 0.25 * (p - 0.5))
+    left = max(0, min(zw - W, (zw - W) // 2 + dx))
+    top = max(0, min(zh - H, (zh - H) // 2))
+    return zoomed.crop((left, top, left + W, top + H))
+
+
+def draw_shadow_text(draw, xy, text, font, fill=(255, 255, 255), shadow=(0, 0, 0), offset=6):
+    x, y = xy
+    draw.text((x + offset, y + offset), text, font=font, fill=shadow)
+    draw.text((x, y), text, font=font, fill=fill)
 
 
 def render_beat_frame(beat, side_labels, theme, t_local, duration, bg_cache):
     side = beat.get("side", "left")
-    bg_col = theme["bg_left"] if side == "left" else theme["bg_right"]
     accent = theme["accent_left"] if side == "left" else theme["accent_right"]
     label_active = side_labels[0] if side == "left" else side_labels[1]
 
-    if side in bg_cache and bg_cache[side] is not None:
-        img = bg_cache[side].copy()
-    else:
-        darker = tuple(max(0, c - 14) for c in bg_col)
-        bg = make_gradient_bg(bg_col, darker)
-        bg_cache[side] = bg
-        img = bg.copy()
-
+    # 1. Animated Flag-Map Camera Background (no plain card!)
+    base_map = bg_cache.get(side)
+    if base_map is None:
+        base_map = build_flag_map_canvas(label_active, W, H)
+        bg_cache[side] = base_map
+    img = apply_camera_motion(base_map, t_local, duration, side).convert("RGBA")
     d = ImageDraw.Draw(img)
 
-    # Top Versus Pill Switcher
-    d.rounded_rectangle([110, 80, 970, 168], radius=44, fill=(15, 23, 42), outline=(71, 85, 105), width=3)
-    pill_box = [120, 90, 535, 158] if side == "left" else [545, 90, 960, 158]
-    d.rounded_rectangle(pill_box, radius=34, fill=accent)
-    d.text((205, 104), side_labels[0].upper(), font=F_SM, fill=(15, 23, 42) if side == "left" else (203, 213, 225))
-    d.text((645, 104), side_labels[1].upper(), font=F_SM, fill=(15, 23, 42) if side == "right" else (203, 213, 225))
+    # Top Country/Side Pill (minimal overlay)
+    d.rounded_rectangle([120, 76, 960, 156], radius=40, fill=(10, 18, 32, 195), outline=(255, 255, 255, 110), width=3)
+    pill_box = [128, 84, 534, 148] if side == "left" else [546, 84, 952, 148]
+    d.rounded_rectangle(pill_box, radius=32, fill=accent + (240,))
+    d.text((220, 96), side_labels[0].upper(), font=F_SM, fill=(15, 23, 42) if side == "left" else (226, 232, 240))
+    d.text((645, 96), side_labels[1].upper(), font=F_SM, fill=(15, 23, 42) if side == "right" else (226, 232, 240))
 
-    # Category Chip
-    category = beat.get("category", "COMPARISON").upper()
-    d.rounded_rectangle([300, 215, 780, 275], radius=16, fill=theme["badge_bg"])
-    d.text((350, 228), category, font=F_SM, fill=theme["badge_text"])
-
-    # Spring-in Animation
-    prog = ease_out(t_local / 0.45)
-    y_offset = int((1.0 - prog) * 85)
-
-    # Center Showcase Card
-    card_top = 370 + y_offset
-    card_bottom = 1170 + y_offset
-    d.rounded_rectangle(
-        [95, card_top, 985, card_bottom],
-        radius=36,
-        fill=(22, 30, 46),
-        outline=accent,
-        width=6,
-    )
-
+    # 2. Direct Cutout PNG Overlay directly on top of the map (spring scale-in)
+    pop = ease_out_cubic(t_local / 0.42)
     asset = beat.get("_asset")
     if asset:
-        ax = (W - asset.width) // 2
-        ay = card_top + (800 - asset.height) // 2
-        img.paste(asset, (ax, ay), asset)
-    else:
-        # Clean typographic visual card when offline/no image returned
-        d.text((190, card_top + 290), label_active.upper(), font=F_XL, fill=accent)
-        d.text((190, card_top + 400), beat.get("title", "").upper(), font=F_LG, fill=(241, 245, 249))
+        scale = 0.72 + 0.28 * pop
+        aw = max(1, int(asset.width * scale))
+        ah = max(1, int(asset.height * scale))
+        scaled = asset.resize((aw, ah), Image.Resampling.LANCZOS)
+        ax = (W - aw) // 2
+        ay = int(520 + (1.0 - pop) * 70 + (720 - ah) // 2)
+        # Soft drop shadow under cutout
+        shadow_mask = scaled.split()[3].filter(ImageFilter.GaussianBlur(radius=14))
+        shadow_img = Image.new("RGBA", scaled.size, (0, 0, 0, 170))
+        img.paste(shadow_img, (ax, ay + 18), shadow_mask)
+        img.paste(scaled, (ax, ay), scaled)
 
-    # Title + Sub-metric
-    title = beat.get("title", "")
-    sub = beat.get("sub", "")
-    d.text((95, 1270 + y_offset), title, font=F_XL, fill=(255, 255, 255))
+    # 3. Bold Kinetic Title (Reference Style: Yellow highlight strip or crisp white shadow text)
+    title = beat.get("title", "").upper()
+    sub = beat.get("sub", "").upper()
+    title_y = int(1290 + (1.0 - pop) * 50)
+
+    if title:
+        bbox = d.textbbox((0, 0), title, font=F_XL)
+        tw = bbox[2] - bbox[0]
+        tx = max(60, (W - tw) // 2)
+        # Yellow brush-highlight strip behind title
+        d.rounded_rectangle(
+            [tx - 32, title_y - 16, tx + tw + 32, title_y + 92],
+            radius=14,
+            fill=(250, 204, 21, 245),
+        )
+        d.text((tx, title_y), title, font=F_XL, fill=(15, 23, 42, 255))
+
     if sub:
-        d.rounded_rectangle([95, 1380 + y_offset, 540, 1458 + y_offset], radius=16, fill=accent)
-        d.text((125, 1396 + y_offset), sub, font=F_MD, fill=(15, 23, 42))
+        sbbox = d.textbbox((0, 0), sub, font=F_MD)
+        sw = sbbox[2] - sbbox[0]
+        sx = (W - sw) // 2
+        draw_shadow_text(d, (sx, title_y + 118), sub, F_MD, fill=(255, 255, 255, 255))
 
-    # Voiceover Caption Bar
-    vo = beat.get("vo", "")
-    if vo:
-        short_vo = vo if len(vo) <= 68 else vo[:65] + "..."
-        d.rounded_rectangle([95, 1525, 985, 1650], radius=20, fill=(15, 23, 42), outline=(51, 65, 85), width=2)
-        d.text((130, 1568), short_vo, font=F_SM, fill=(226, 232, 240))
-
-    # Bottom Progress Bar
-    bar_w = int(890 * min(1.0, t_local / max(0.1, duration)))
-    d.rounded_rectangle([95, 1730, 985, 1752], radius=11, fill=(51, 65, 85))
+    # Bottom subtle beat progress bar
+    bar_w = int(860 * min(1.0, t_local / max(0.1, duration)))
+    d.rounded_rectangle([110, 1770, 970, 1786], radius=8, fill=(255, 255, 255, 70))
     if bar_w > 0:
-        d.rounded_rectangle([95, 1730, 95 + bar_w, 1752], radius=11, fill=accent)
+        d.rounded_rectangle([110, 1770, 110 + bar_w, 1786], radius=8, fill=accent + (255,))
 
-    return img
+    return img.convert("RGB")
 
 
 def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     with open(script_json_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    theme_name = data.get("theme", "tech_grid")
-    theme = VERSUS_THEMES.get(theme_name, VERSUS_THEMES["tech_grid"])
-    side_labels = [data.get("left_label", "SIDE A"), data.get("right_label", "SIDE B")]
+    theme_name = data.get("theme", "geo_map")
+    theme = VERSUS_THEMES.get(theme_name, VERSUS_THEMES["geo_map"])
+    side_labels = [data.get("left_label", "India"), data.get("right_label", "Pakistan")]
 
+    # Pre-build flag-map canvases from GeoJSON + FlagCDN automatically
+    print(f"[Versus Studio] Preparing map canvases for {side_labels[0]} vs {side_labels[1]}...")
     bg_cache = {}
-    for side, key in [("left", "left_bg"), ("right", "right_bg")]:
-        bg_path = data.get(key)
-        if bg_path and os.path.exists(bg_path):
-            bg_cache[side] = Image.open(bg_path).convert("RGB").resize((W, H))
+    for side, label, key in [("left", side_labels[0], "left_bg"), ("right", side_labels[1], "right_bg")]:
+        manual_bg = data.get(key)
+        if manual_bg and os.path.exists(manual_bg):
+            bg_cache[side] = Image.open(manual_bg).convert("RGB").resize((W, H))
+        else:
+            bg_cache[side] = build_flag_map_canvas(label, W, H)
 
     beats = data.get("beats", [])
     temp_dir = tempfile.mkdtemp(prefix="versus_")
     segment_files = []
 
-    print(f"[Versus Studio] Processing {len(beats)} beats automatically...")
+    print(f"[Versus Studio] Rendering {len(beats)} beats with map animation...")
     for idx, b in enumerate(beats):
-        # 1. Auto-fetch image from script query/title if no manual image path given
         img_path = b.get("image")
         if not img_path or not os.path.exists(img_path):
-            query = b.get("image_query") or f"{b.get('title', '')} {b.get('category', '')}".strip()
+            query = b.get("image_query") or f"{b.get('title', '')} transparent PNG".strip()
             auto_img = os.path.join(WORK_DIR, f"beat_{idx}_{abs(hash(query)) % 99999}.png")
             img_path = auto_fetch_image(query, auto_img)
-        b["_asset"] = load_asset(img_path)
+        b["_asset"] = load_cutout(img_path)
 
-        # 2. Auto-generate TTS voiceover from script 'vo'
         vo_text = b.get("vo", "")
         vo_audio = os.path.join(temp_dir, f"vo_{idx}.mp3")
         audio_path = auto_generate_tts(vo_text, vo_audio)
@@ -263,15 +265,13 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL)
         frames = int(dur * FPS)
         for i in range(frames):
-            t_local = i / FPS
-            frame = render_beat_frame(b, side_labels, theme, t_local, dur, bg_cache)
+            frame = render_beat_frame(b, side_labels, theme, i / FPS, dur, bg_cache)
             proc.stdin.write(frame.tobytes())
         proc.stdin.close()
         proc.wait()
         segment_files.append(seg_mp4)
         print(f"  - Beat {idx + 1}/{len(beats)} ready ({dur:.1f}s)")
 
-    # Concatenate all beats into final MP4
     concat_list = os.path.join(temp_dir, "concat.txt")
     with open(concat_list, "w", encoding="utf-8") as cf:
         for seg in segment_files:
@@ -283,7 +283,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         stderr=subprocess.DEVNULL,
     )
     shutil.rmtree(temp_dir, ignore_errors=True)
-    print(f"Rendered Versus Studio video: {output_mp4}")
+    print(f"Rendered Versus Studio map video: {output_mp4}")
 
 
 if __name__ == "__main__":
