@@ -5,6 +5,19 @@
 var MODE_ENGINES_CFG = C.root + "/assets/mode_engines.json";
 
 var MODE_ENGINES = {
+  versus_studio: {
+    name: "Versus Studio (Map & Compare)",
+    presets: [
+      { label: "Geo Map Clash (Map Zoom, Cutout Pop, Versus Banner)", ids: ["map_flag_zoom","cutout_pop","yellow_strip","stat_badge"] },
+      { label: "Minimal Compare (Map Zoom, Cutout Pop)", ids: ["map_flag_zoom","cutout_pop"] }
+    ],
+    items: [
+      { id: "map_flag_zoom", label: "Flag Map Zoom — Dark satellite GeoJSON map + flag mask + zoom/pan" },
+      { id: "cutout_pop", label: "Cutout Pop — Direct PNG cutout with drop shadow & spring pop-in" },
+      { id: "yellow_strip", label: "Yellow Highlight Strip — Brush-style yellow title bar" },
+      { id: "stat_badge", label: "Stat Sub-Text — Bold white shadowed sub-metric / spec" }
+    ]
+  },
   sketch_studio: {
     name: "Minimal Sketch / Chalkboard 1.0",
     presets: [

@@ -2,6 +2,13 @@
 var MODE_CONTROLS_PATH = "/sdcard/Movies/NewsReel/assets/mode_controls.json";
 
 var MODE_CONTROL_DEFS = {
+  versus_studio: {
+    label: "Versus Studio (Map & Compare)",
+    themes: ["auto", "geo_map", "tech_grid", "era_split", "finance_dark"],
+    huds: ["auto", "minimal_clean"],
+    transitions: ["auto", "map_zoom_pan", "slide_fade", "whip_slide", "hard_cut"],
+    captions: ["auto", "yellow_strip", "bold_halo", "kinetic_pop"]
+  },
   debate_studio: {
     label: "Dual-Voice Debate / Podcast 1.0",
     themes: ["auto", "midnight_studio", "podcast_noir", "crimson_clash", "emerald_room", "amber_lounge", "indigo_broadcast", "slate_newsroom", "cream_editorial", "violet_mic", "graphite_pro"],
