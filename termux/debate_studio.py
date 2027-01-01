@@ -52,7 +52,10 @@ def resolve_speaker_voice(slot: str, gender: str = "male", controls: dict | None
 
 def _load_font(size: int, bold: bool = False):
     candidates = [
+        "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans-Bold.ttf" if bold else "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans.ttf",
         "/system/fonts/Roboto-Bold.ttf" if bold else "/system/fonts/Roboto-Regular.ttf",
+        "/system/fonts/DroidSans-Bold.ttf" if bold else "/system/fonts/DroidSans.ttf",
+        "/system/fonts/Roboto-Medium.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
     for path in candidates:
@@ -61,7 +64,10 @@ def _load_font(size: int, bold: bool = False):
                 return ImageFont.truetype(path, size)
             except Exception:
                 pass
-    return ImageFont.load_default()
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
 
 def _draw_waveform(d: ImageDraw.ImageDraw, cx: int, y: int, color: str, phase: float, active: bool):
     bars = 14
