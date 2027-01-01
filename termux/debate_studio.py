@@ -1,54 +1,16 @@
-# Dual-Voice Debate / Podcast Studio 1.0
-# Step 2: Turn-by-turn TTS (Sarvam / ElevenLabs / Edge fallback) + Silence Stitching + FFmpeg 720x1280 -> 1080x1920 MP4
-import asyncio, base64, json, math, os, subprocess, sys, tempfile, urllib.request
+#!/usr/bin/env python3
+import argparse, json, math, os, subprocess, sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
-from debate_themes import DEBATE_THEMES, get_debate_theme
 
-VERSION = "1.0.0"
-W, H = 720, 1280
-FPS = 12
-CONTROLS_PATH = Path("/sdcard/Movies/NewsReel/assets/mode_controls.json")
+W, H, FPS = 1080, 1920, 15
 
-DEFAULT_VOICES = {
-    "sarvam":     {"male": "shubh", "female": "priya"},
-    "elevenlabs": {"male": "adam",  "female": "rachel"},
-    "edge":       {"male": "hi-IN-MadhurNeural", "female": "hi-IN-SwaraNeural"},
+THEMES = {
+    "midnight_studio": {"bg": (10, 14, 24), "bg2": (18, 28, 48), "card": (20, 27, 42), "fg": (245, 248, 255), "muted": (150, 165, 190), "speaker_a": (0, 212, 255), "speaker_b": (255, 77, 148)},
+    "podcast_noir":    {"bg": (12, 12, 14), "bg2": (28, 24, 34), "card": (24, 24, 28), "fg": (250, 250, 252), "muted": (160, 160, 170), "speaker_a": (255, 196, 0), "speaker_b": (124, 92, 255)},
+    "crimson_clash":   {"bg": (18, 10, 14), "bg2": (42, 14, 24), "card": (30, 18, 24), "fg": (255, 245, 247), "muted": (185, 150, 160), "speaker_a": (255, 82, 82), "speaker_b": (56, 189, 248)},
+    "emerald_room":    {"bg": (8, 18, 16),  "bg2": (14, 38, 32), "card": (16, 30, 26), "fg": (240, 253, 250), "muted": (140, 180, 170), "speaker_a": (16, 185, 129), "speaker_b": (251, 191, 36)},
 }
-
-ENGINES = [
-    "split_versus", "rebuttal_card", "quote_clash", "stat_showdown",
-    "verdict_poll", "hot_take", "fact_check", "counter_point",
-    "timeline_clash", "summary_takeaway"
-]
-
-def load_controls(mode_key: str = "debate_studio") -> dict:
-    try:
-        if CONTROLS_PATH.exists():
-            data = json.loads(CONTROLS_PATH.read_text(encoding="utf-8") or "{}")
-            return data.get(mode_key) or {}
-    except Exception:
-        pass
-    return {}
-
-def resolve_speaker_voice(slot: str, gender: str = "male", controls: dict | None = None) -> tuple[str, str]:
-    c = controls or load_controls("debate_studio")
-    sp = c.get(slot) or {}
-    global_prov = (c.get("voice_provider") or "auto").lower()
-    prov = (sp.get("provider") or global_prov or "auto").lower()
-    voice = sp.get("voice") or "auto"
-
-    if prov == "auto":
-        if os.environ.get("SARVAM_API_KEY"):
-            prov = "sarvam"
-        elif os.environ.get("ELEVENLABS_API_KEY"):
-            prov = "elevenlabs"
-        else:
-            prov = "edge"
-
-    if voice == "auto":
-        voice = DEFAULT_VOICES.get(prov, DEFAULT_VOICES["edge"]).get(gender, "hi-IN-MadhurNeural")
-    return prov, voice
 
 def _has_devanagari(text: str) -> bool:
     return any("\u0900" <= ch <= "\u097F" for ch in (text or ""))
@@ -69,8 +31,6 @@ def _load_font(size: int, bold: bool = False, text: str = ""):
         "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans-Bold.ttf" if bold else "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans.ttf",
         "/system/fonts/Roboto-Bold.ttf" if bold else "/system/fonts/Roboto-Regular.ttf",
         "/system/fonts/DroidSans-Bold.ttf" if bold else "/system/fonts/DroidSans.ttf",
-        "/system/fonts/Roboto-Medium.ttf",
-        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
     ]
     for path in candidates:
         if os.path.exists(path):
@@ -83,246 +43,198 @@ def _load_font(size: int, bold: bool = False, text: str = ""):
     except TypeError:
         return ImageFont.load_default()
 
-def _draw_waveform(d: ImageDraw.ImageDraw, cx: int, y: int, color: str, phase: float, active: bool):
-    bars = 14
-    bw, gap = 8, 6
-    total_w = bars * bw + (bars - 1) * gap
-    x0 = cx - total_w // 2
-    for i in range(bars):
-        amp = (0.35 + 0.65 * abs(math.sin(phase * 4.5 + i * 0.7))) if active else 0.14
-        bh = int(12 + 54 * amp)
-        bx = x0 + i * (bw + gap)
-        d.rounded_rectangle([bx, y - bh // 2, bx + bw, y + bh // 2], radius=4, fill=color)
-
-def render_debate_frame(theme: dict, active_speaker: str, speaker_a_name: str, speaker_b_name: str,
-                        caption: str, engine: str = "split_versus", phase: float = 0.0) -> Image.Image:
+def _make_bg(theme):
     img = Image.new("RGB", (W, H), theme["bg"])
     d = ImageDraw.Draw(img)
-    f_title = _load_font(34, bold=True, text=engine)
-    f_name = _load_font(28, bold=True, text=speaker_a_name + " " + speaker_b_name)
-    f_cap = _load_font(32, bold=True, text=caption)
-
-    # Top Header
-    d.rounded_rectangle([40, 60, W - 40, 130], radius=18, fill=theme["card"])
-    d.text((W // 2, 95), f"DEBATE · {engine.replace('_', ' ').upper()}", fill=theme["muted"], font=f_title, anchor="mm")
-
-    # Speaker A & Speaker B Cards
-    cards = [
-        ("a", [48, 220, W // 2 - 18, 640], speaker_a_name, theme["speaker_a"]),
-        ("b", [W // 2 + 18, 220, W - 48, 640], speaker_b_name, theme["speaker_b"]),
-    ]
-    for key, box, name, accent in cards:
-        is_active = (active_speaker.lower() == key)
-        outline = accent if is_active else theme["card"]
-        width = 6 if is_active else 2
-        d.rounded_rectangle(box, radius=28, fill=theme["card"], outline=outline, width=width)
-        cx = (box[0] + box[2]) // 2
-        d.ellipse([cx - 58, 275, cx + 58, 391], fill=accent if is_active else theme["bg"], outline=accent, width=4)
-        d.text((cx, 333), name[:1].upper(), fill=theme["bg"] if is_active else theme["fg"], font=_load_font(48, True, text=name[:1]), anchor="mm")
-        d.text((cx, 440), name, fill=theme["fg"] if is_active else theme["muted"], font=f_name, anchor="mm")
-        _draw_waveform(d, cx, 540, accent if is_active else theme["muted"], phase, is_active)
-
-    # Caption Area
-    d.rounded_rectangle([48, 720, W - 48, 1080], radius=24, fill=theme["card"])
-    active_col = theme["speaker_a"] if active_speaker.lower() == "a" else theme["speaker_b"]
-    d.rounded_rectangle([48, 720, 60, 1080], radius=6, fill=active_col)
-    words, lines, cur = caption.split(), [], ""
-    for w in words:
-        test = (cur + " " + w).strip()
-        if len(test) > 26 and cur:
-            lines.append(cur)
-            cur = w
-        else:
-            cur = test
-    if cur:
-        lines.append(cur)
-    y_txt = 900 - (len(lines) - 1) * 24
-    for ln in lines[:6]:
-        d.text((W // 2 + 6, y_txt), ln, fill=theme["fg"], font=f_cap, anchor="mm")
-        y_txt += 48
-
+    c1, c2 = theme["bg"], theme.get("bg2", theme["bg"])
+    for y in range(0, H, 4):
+        t = y / H
+        r = int(c1[0] + (c2[0] - c1[0]) * t)
+        g = int(c1[1] + (c2[1] - c1[1]) * t)
+        b = int(c1[2] + (c2[2] - c1[2]) * t)
+        d.rectangle([0, y, W, y + 4], fill=(r, g, b))
+    # Subtle studio glow circles
+    d.ellipse([-180, 120, 460, 760], outline=theme["speaker_a"], width=2)
+    d.ellipse([W - 460, 120, W + 180, 760], outline=theme["speaker_b"], width=2)
     return img
 
-# ---------- TTS Providers with Auto-Fallback to Edge ----------
-def _tts_sarvam(text: str, voice: str, out_wav: Path) -> bool:
-    api_key = os.environ.get("SARVAM_API_KEY", "").strip()
-    if not api_key:
-        return False
-    url = "https://api.sarvam.ai/text-to-speech"
-    payload = json.dumps({
-        "inputs": [text],
-        "target_language_code": "hi-IN",
-        "speaker": voice,
-        "model": "bulbul:v2",
-    }).encode("utf-8")
-    req = urllib.request.Request(
-        url, data=payload,
-        headers={"Content-Type": "application/json", "api-subscription-key": api_key},
-        method="POST"
-    )
-    with urllib.request.urlopen(req, timeout=25) as resp:
-        data = json.loads(resp.read().decode("utf-8"))
-        audios = data.get("audios") or []
-        if not audios:
-            return False
-        out_wav.write_bytes(base64.b64decode(audios[0]))
-        return out_wav.exists() and out_wav.stat().st_size > 200
+def _wrap_text(draw, text, font, max_w):
+    words = (text or "").split()
+    lines, cur = [], ""
+    for w in words:
+        test = (cur + " " + w).strip()
+        if draw.textlength(test, font=font) <= max_w:
+            cur = test
+        else:
+            if cur:
+                lines.append(cur)
+            cur = w
+    if cur:
+        lines.append(cur)
+    return lines[:5]
 
-def _tts_edge(text: str, voice: str, out_mp3: Path) -> bool:
-    import time, edge_tts
-    for attempt in range(3):
-        try:
-            async def _run():
-                await edge_tts.Communicate(text=text, voice=voice).save(str(out_mp3))
-            asyncio.run(_run())
-            if out_mp3.exists() and out_mp3.stat().st_size > 200:
-                return True
-        except Exception:
-            time.sleep(0.8 * (attempt + 1))
-    return False
+def _draw_waveform(d, cx, cy, color, phase, active):
+    bars = 11
+    gap = 16
+    bw = 8
+    start_x = cx - ((bars - 1) * gap) // 2
+    for i in range(bars):
+        bx = start_x + i * gap
+        if active:
+            h = 18 + int(42 * abs(math.sin(phase * 5.2 + i * 0.65)))
+        else:
+            h = 10 + int(6 * abs(math.sin(i * 0.9)))
+        d.rounded_rectangle([bx - bw // 2, cy - h // 2, bx + bw // 2, cy + h // 2], radius=4, fill=color)
 
-def _to_wav_24k(src: Path, dst: Path) -> bool:
-    cmd = ["ffmpeg", "-y", "-i", str(src), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(dst)]
-    res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    return res.returncode == 0 and dst.exists()
+def render_debate_frame(base_bg, theme, active_speaker, speaker_a_name, speaker_b_name, caption, engine, topic_label, progress, phase):
+    img = base_bg.copy()
+    d = ImageDraw.Draw(img)
 
-def synthesize_turn(text: str, provider: str, voice: str, gender: str, out_wav: Path) -> str:
-    tmp_raw = out_wav.with_suffix(".raw.mp3")
-    if provider == "sarvam":
-        try:
-            if _tts_sarvam(text, voice, out_wav):
-                norm = out_wav.with_suffix(".norm.wav")
-                if _to_wav_24k(out_wav, norm):
-                    norm.replace(out_wav)
-                return f"sarvam:{voice}"
-        except Exception:
-            pass
-    # Fallback to Edge TTS
-    edge_voice = voice if provider == "edge" else DEFAULT_VOICES["edge"].get(gender, "hi-IN-MadhurNeural")
-    if _tts_edge(text, edge_voice, tmp_raw) and _to_wav_24k(tmp_raw, out_wav):
-        tmp_raw.unlink(missing_ok=True)
-        return f"edge:{edge_voice}"
-    # Final silent fallback (keeps pipeline alive offline)
-    subprocess.run(
-        ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "2.0", str(out_wav)],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-    )
-    return "silence:2.0s"
+    f_badge = _load_font(28, bold=True, text=engine + topic_label)
+    f_name = _load_font(34, bold=True, text=speaker_a_name + " " + speaker_b_name)
+    f_init_a = _load_font(56, bold=True, text=speaker_a_name[:1])
+    f_init_b = _load_font(56, bold=True, text=speaker_b_name[:1])
+    f_cap = _load_font(40, bold=True, text=caption)
 
-def get_audio_duration(path: Path) -> float:
-    cmd = ["ffprobe", "-v", "error", "-show_entries", "format=duration",
-           "-of", "default=noprint_wrappers=1:nokey=1", str(path)]
+    # Top progress bar
+    d.rounded_rectangle([48, 44, W - 48, 56], radius=6, fill=(40, 48, 66))
+    pw = int((W - 96) * max(0.02, min(1.0, progress)))
+    pcol = theme["speaker_a"] if active_speaker.lower() == "a" else theme["speaker_b"]
+    d.rounded_rectangle([48, 44, 48 + pw, 56], radius=6, fill=pcol)
+
+    # Header pill
+    d.rounded_rectangle([60, 86, W - 60, 158], radius=36, fill=theme["card"], outline=pcol, width=2)
+    header_txt = f"●  {topic_label.upper()[:32]}  ·  {engine.replace('_', ' ').upper()}"
+    d.text((W // 2, 122), header_txt, fill=theme["fg"], font=f_badge, anchor="mm")
+
+    # Speaker cards
+    cards = [
+        ("a", [48, 220, W // 2 - 18, 700], speaker_a_name, theme["speaker_a"], f_init_a),
+        ("b", [W // 2 + 18, 220, W - 48, 700], speaker_b_name, theme["speaker_b"], f_init_b),
+    ]
+    for key, box, name, accent, f_init in cards:
+        is_active = (active_speaker.lower() == key)
+        outline = accent if is_active else (45, 55, 75)
+        width = 7 if is_active else 2
+        d.rounded_rectangle(box, radius=36, fill=theme["card"], outline=outline, width=width)
+        cx = (box[0] + box[2]) // 2
+        pulse = int(6 * math.sin(phase * 6.0)) if is_active else 0
+        if is_active:
+            d.ellipse([cx - 78 - pulse, 272 - pulse, cx + 78 + pulse, 428 + pulse], outline=accent, width=3)
+        d.ellipse([cx - 64, 286, cx + 64, 414], fill=accent if is_active else (35, 42, 58))
+        d.text((cx, 350), name[:1].upper(), fill=theme["bg"] if is_active else theme["fg"], font=f_init, anchor="mm")
+        d.text((cx, 476), name[:16], fill=theme["fg"] if is_active else theme["muted"], font=f_name, anchor="mm")
+        tag = "SPEAKING" if is_active else "LISTENING"
+        d.text((cx, 520), tag, fill=accent if is_active else theme["muted"], font=f_badge, anchor="mm")
+        _draw_waveform(d, cx, 608, accent if is_active else (70, 80, 100), phase, is_active)
+
+    # Caption studio card
+    d.rounded_rectangle([48, 780, W - 48, 1280], radius=36, fill=theme["card"], outline=pcol, width=3)
+    active_name = speaker_a_name if active_speaker.lower() == "a" else speaker_b_name
+    d.rounded_rectangle([88, 822, 88 + max(200, int(d.textlength(active_name, font=f_badge)) + 48), 876], radius=27, fill=pcol)
+    d.text((88 + max(200, int(d.textlength(active_name, font=f_badge)) + 48) // 2, 849), active_name, fill=theme["bg"], font=f_badge, anchor="mm")
+
+    lines = _wrap_text(d, caption, f_cap, W - 180)
+    y = 955
+    for ln in lines:
+        d.text((W // 2, y), ln, fill=theme["fg"], font=f_cap, anchor="mm")
+        y += 68
+
+    # Subtle bottom branding bar
+    d.text((W // 2, H - 90), "DEBATE / PODCAST STUDIO  ·  HD", fill=theme["muted"], font=f_badge, anchor="mm")
+    return img
+
+def _audio_duration(path: Path) -> float:
     try:
-        out = subprocess.check_output(cmd, text=True).strip()
-        return max(0.8, float(out))
+        out = subprocess.check_output([
+            "ffprobe", "-v", "error", "-show_entries", "format=duration",
+            "-of", "default=noprint_wrappers=1:nokey=1", str(path)
+        ], text=True).strip()
+        return max(1.0, float(out))
     except Exception:
-        return 2.0
+        return 3.5
 
-def render_debate_video(turns: list[dict], out_mp4: Path, theme_id: str | None = None,
-                        speaker_a_name: str = "Aarav", speaker_b_name: str = "Priya") -> dict:
-    """
-    turns = [{"speaker": "a"|"b", "text": "...", "engine": "split_versus"}, ...]
-    """
-    c = load_controls("debate_studio")
-    theme = get_debate_theme(theme_id or c.get("theme"))
-    pa, va = resolve_speaker_voice("speaker_a", "male", c)
-    pb, vb = resolve_speaker_voice("speaker_b", "female", c)
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--job", required=True)
+    args = ap.parse_args()
+    job_dir = Path(args.job)
+    out_mp4 = job_dir / "debate_final.mp4"
 
-    with tempfile.TemporaryDirectory() as td:
-        tdir = Path(td)
-        silence_wav = tdir / "gap.wav"
-        subprocess.run(
-            ["ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono", "-t", "0.25", str(silence_wav)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
+    inp = json.loads((job_dir / "input.json").read_text(encoding="utf-8")) if (job_dir / "input.json").exists() else {}
+    plan = json.loads((job_dir / "plan.json").read_text(encoding="utf-8")) if (job_dir / "plan.json").exists() else {}
+    scenes = plan.get("scenes") or []
 
-        concat_list = tdir / "audio_list.txt"
-        audio_lines, turn_meta = [], []
-        used_providers = []
+    speaker_a = str(inp.get("speaker_a") or "Aarav").strip()
+    speaker_b = str(inp.get("speaker_b") or "Priya").strip()
+    topic_label = str(plan.get("title_en") or inp.get("topic") or "DEBATE STUDIO").strip()
+    theme = THEMES.get("midnight_studio")
+    engines = ["split_versus", "rebuttal_card", "quote_clash", "fact_check", "counter_point", "verdict_bar"]
 
-        for idx, tr in enumerate(turns):
-            sp = tr.get("speaker", "a").lower()
-            prov, voice, gender = (pa, va, "male") if sp == "a" else (pb, vb, "female")
-            twav = tdir / f"turn_{idx:02d}.wav"
-            used = synthesize_turn(tr["text"], prov, voice, gender, twav)
-            used_providers.append(used)
-            dur = get_audio_duration(twav)
-            turn_meta.append((sp, tr["text"], tr.get("engine", ENGINES[idx % len(ENGINES)]), dur))
-            audio_lines.append(f"file '{twav}'")
-            if idx < len(turns) - 1:
-                audio_lines.append(f"file '{silence_wav}'")
+    # Collect audio segments
+    turns = []
+    for i, sc in enumerate(scenes):
+        wav = job_dir / f"v_{i+1}.wav"
+        mp3 = job_dir / f"v_{i+1}.mp3"
+        aud = wav if wav.exists() else (mp3 if mp3.exists() else None)
+        dur = _audio_duration(aud) if aud else 3.5
+        sp = "a" if i % 2 == 0 else "b"
+        txt = str(sc.get("line") or sc.get("caption_en") or "").strip()
+        turns.append((sp, txt, aud, dur, engines[i % len(engines)]))
 
-        concat_list.write_text("\n".join(audio_lines), encoding="utf-8")
-        master_wav = tdir / "master.wav"
-        subprocess.run(
-            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat_list), "-c", "copy", str(master_wav)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
-        )
+    if not turns:
+        print("ERROR: no scenes found", file=sys.stderr)
+        sys.exit(1)
 
-        # Render frames synced to exact turn durations
-        frame_idx = 0
-        for sp, txt, eng, dur in turn_meta:
-            n_frames = max(1, int(round(dur * FPS)))
-            for f in range(n_frames):
-                img = render_debate_frame(theme, sp, speaker_a_name, speaker_b_name, txt, eng, phase=frame_idx / FPS)
-                img.save(tdir / f"f_{frame_idx:05d}.png")
-                frame_idx += 1
-            # Add 0.25s idle gap frames
-            for _ in range(int(round(0.25 * FPS))):
-                img = render_debate_frame(theme, sp, speaker_a_name, speaker_b_name, txt, eng, phase=0.0)
-                img.save(tdir / f"f_{frame_idx:05d}.png")
-                frame_idx += 1
+    total_dur = sum(t[3] for t in turns)
+    total_frames = max(1, int(round(total_dur * FPS)))
 
-        out_mp4.parent.mkdir(parents=True, exist_ok=True)
-        cmd = [
-            "ffmpeg", "-y", "-framerate", str(FPS),
-            "-i", str(tdir / "f_%05d.png"),
-            "-i", str(master_wav),
-            "-vf", "scale=1080:1920:flags=lanczos",
-            "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "128k", "-shortest",
-            str(out_mp4)
-        ]
-        subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return {
-            "mp4": str(out_mp4),
-            "frames": frame_idx,
-            "turns": len(turns),
-            "providers": used_providers,
-        }
+    # Concat audio into single track
+    aud_list = job_dir / "_debate_audio.txt"
+    aud_lines = []
+    for _, _, aud, _, _ in turns:
+        if aud and aud.exists():
+            aud_lines.append(f"file '{aud}'")
+    aud_list.write_text("\n".join(aud_lines) + "\n", encoding="utf-8")
+    merged_aud = job_dir / "_debate_audio.m4a"
+    subprocess.run([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(aud_list),
+        "-c:a", "aac", "-b:a", "128k", str(merged_aud)
+    ], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
-def self_test():
-    c = load_controls("debate_studio")
-    t = get_debate_theme(c.get("theme"))
-    pa, va = resolve_speaker_voice("speaker_a", "male", c)
-    pb, vb = resolve_speaker_voice("speaker_b", "female", c)
-    img = render_debate_frame(t, "a", "Host", "Expert", "AI jobs ko replace nahi, upgrade karega!", "split_versus", 0.6)
-    print(f"DEBATE STUDIO READY: {VERSION} themes={len(DEBATE_THEMES)} engines={len(ENGINES)} spA={pa}:{va} spB={pb}:{vb} size={img.size}")
+    base_bg = _make_bg(theme)
+    cmd = [
+        "ffmpeg", "-y",
+        "-f", "rawvideo", "-vcodec", "rawvideo",
+        "-s", f"{W}x{H}", "-pix_fmt", "rgb24", "-r", str(FPS),
+        "-i", "-",
+    ]
+    if merged_aud.exists():
+        cmd += ["-i", str(merged_aud), "-c:a", "copy", "-shortest"]
+    cmd += [
+        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "23",
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_mp4)
+    ]
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    frame_idx = 0
+    for sp, txt, _, dur, eng in turns:
+        nf = max(1, int(round(dur * FPS)))
+        for _ in range(nf):
+            prog = frame_idx / max(1, total_frames)
+            img = render_debate_frame(base_bg, theme, sp, speaker_a, speaker_b, txt, eng, topic_label, prog, frame_idx / FPS)
+            proc.stdin.write(img.tobytes())
+            frame_idx += 1
+
+    proc.stdin.close()
+    proc.wait()
+
+    print("JOB RENDERED:", json.dumps({
+        "mp4": str(out_mp4),
+        "frames": frame_idx,
+        "turns": len(turns),
+        "speakers": [speaker_a, speaker_b]
+    }))
 
 if __name__ == "__main__":
-    if "--demo" in sys.argv:
-        demo_turns = [
-            {"speaker": "a", "text": "Kya AI 2027 mein software engineers ki jobs khatam kar dega?", "engine": "split_versus"},
-            {"speaker": "b", "text": "Nahi! AI coding fast karega, par architecture aur judgment insaan hi karenge.", "engine": "rebuttal_card"},
-        ]
-        res = render_debate_video(demo_turns, Path("/sdcard/Movies/NewsReel/debate_demo.mp4"))
-        print("DEMO RENDERED:", res)
-    elif "--job" in sys.argv:
-        idx = sys.argv.index("--job")
-        job_dir = Path(sys.argv[idx + 1])
-        turns = []
-        for i in range(1, 30):
-            tfile = job_dir / f"s{i:02d}.tts.txt"
-            if tfile.exists():
-                turns.append({
-                    "speaker": "a" if i % 2 == 1 else "b",
-                    "text": tfile.read_text(encoding="utf-8").strip(),
-                    "engine": ENGINES[(i - 1) % len(ENGINES)],
-                })
-        if not turns:
-            print("ERR: no sXX.tts.txt turns found in", job_dir)
-            sys.exit(1)
-        res = render_debate_video(turns, job_dir / "debate_final.mp4")
-        print("JOB RENDERED:", json.dumps(res))
-    else:
-        self_test()
+    main()
