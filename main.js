@@ -4206,7 +4206,7 @@ function motionInputMenu(){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("motion"):"Auto";
     var c=sheet("Motion Graphics Studio · "+eng,["Topic / explainer","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("motion"):eng)+"]"]);
     if(c<0)return;
-    if(c===4){modeEnginesMenu("motion");continue;}
+    if(c===4){(typeof openModeControlsDialog==="function"?openModeControlsDialog("motion"):modeEnginesMenu("motion"));continue;}
     var input={motion_graphics:true};
     if(c<2){
       var t=dialogs.rawInput(c===0?"Motion graphics topic likho":"Article link paste karo","");
@@ -4487,7 +4487,7 @@ function uiStudioInputMenu(){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("ui_studio"):"Auto";
     var c=sheet("Viral UI Studio 4.0 · "+eng,["Topic / explainer","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("ui_studio"):eng)+"]"]);
     if(c<0)return;
-    if(c===4){modeEnginesMenu("ui_studio");continue;}
+    if(c===4){(typeof openModeControlsDialog==="function"?openModeControlsDialog("ui_studio"):modeEnginesMenu("ui_studio"));continue;}
     var input={ui_studio:true,motion_graphics:true};
     if(c<2){
       var t=dialogs.rawInput(c===0?"Reel ka topic likho (AI, Tech, Finance, Hacks, News)":"Article URL paste karo","");
@@ -4629,7 +4629,7 @@ function docStudioInputMenu(){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("doc_studio"):"Auto";
     var c=sheet("Documentary Board 2.0 · "+eng,["Topic / case study","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("doc_studio"):eng)+"]"]);
     if(c<0)return;
-    if(c===4){modeEnginesMenu("doc_studio");continue;}
+    if(c===4){(typeof openModeControlsDialog==="function"?openModeControlsDialog("doc_studio"):modeEnginesMenu("doc_studio"));continue;}
     var input={doc_studio:true,motion_graphics:true};
     if(c<2){
       var t=dialogs.rawInput(c===0?"Case study / scam / exposed topic likho":"Article URL paste karo","");
@@ -4764,7 +4764,7 @@ function sketchStudioInputMenu(){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("sketch_studio"):"Auto";
     var c=sheet("Minimal Sketch / Chalkboard 1.0 · "+eng,["Topic / framework","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("sketch_studio"):eng)+"]"]);
     if(c<0)return;
-    if(c===4){modeEnginesMenu("sketch_studio");continue;}
+    if(c===4){(typeof openModeControlsDialog==="function"?openModeControlsDialog("sketch_studio"):modeEnginesMenu("sketch_studio"));continue;}
     var input={sketch_studio:true,motion_graphics:true};
     if(c<2){
       var t=dialogs.rawInput(c===0?"Sketch / framework topic likho (AI, Mindset, Money, Systems)":"Article URL paste karo","");

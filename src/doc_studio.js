@@ -10,7 +10,7 @@ function docStudioInputMenu(){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("doc_studio"):"Auto";
     var c=sheet("Documentary Board 2.0 · "+eng,["Topic / case study","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("doc_studio"):eng)+"]"]);
     if(c<0)return;
-    if(c===4){modeEnginesMenu("doc_studio");continue;}
+    if(c===4){(typeof openModeControlsDialog==="function"?openModeControlsDialog("doc_studio"):modeEnginesMenu("doc_studio"));continue;}
     var input={doc_studio:true,motion_graphics:true};
     if(c<2){
       var t=dialogs.rawInput(c===0?"Case study / scam / exposed topic likho":"Article URL paste karo","");

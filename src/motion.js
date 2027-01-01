@@ -10,7 +10,7 @@ function motionInputMenu(){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("motion"):"Auto";
     var c=sheet("Motion Graphics Studio · "+eng,["Topic / explainer","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("motion"):eng)+"]"]);
     if(c<0)return;
-    if(c===4){modeEnginesMenu("motion");continue;}
+    if(c===4){(typeof openModeControlsDialog==="function"?openModeControlsDialog("motion"):modeEnginesMenu("motion"));continue;}
     var input={motion_graphics:true};
     if(c<2){
       var t=dialogs.rawInput(c===0?"Motion graphics topic likho":"Article link paste karo","");

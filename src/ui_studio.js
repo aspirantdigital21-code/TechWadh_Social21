@@ -11,7 +11,7 @@ function uiStudioInputMenu(){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("ui_studio"):"Auto";
     var c=sheet("Viral UI Studio 4.0 · "+eng,["Topic / explainer","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("ui_studio"):eng)+"]"]);
     if(c<0)return;
-    if(c===4){modeEnginesMenu("ui_studio");continue;}
+    if(c===4){(typeof openModeControlsDialog==="function"?openModeControlsDialog("ui_studio"):modeEnginesMenu("ui_studio"));continue;}
     var input={ui_studio:true,motion_graphics:true};
     if(c<2){
       var t=dialogs.rawInput(c===0?"Reel ka topic likho (AI, Tech, Finance, Hacks, News)":"Article URL paste karo","");
