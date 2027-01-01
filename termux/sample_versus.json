@@ -2,15 +2,13 @@
   "theme": "geo_map",
   "left_label": "India",
   "right_label": "Pakistan",
-  "left_bg": "",
-  "right_bg": "",
   "beats": [
     {
       "side": "left",
       "category": "Popular Bike",
       "title": "HERO SPLENDOR",
       "sub": "97.2 CC",
-      "image": "",
+      "image_query": "Hero Splendor Plus motorcycle PNG",
       "duration": 3.0,
       "vo": "India mein sabse zyada dikhne wali bike hai Hero Splendor."
     },
@@ -19,7 +17,7 @@
       "category": "Popular Bike",
       "title": "HONDA CD 70",
       "sub": "72 CC",
-      "image": "",
+      "image_query": "Honda CD 70 motorcycle PNG",
       "duration": 3.0,
       "vo": "Wahi Pakistan mein Honda CD 70 sabse common hai."
     }
