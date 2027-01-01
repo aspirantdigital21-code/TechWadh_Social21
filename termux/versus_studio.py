@@ -24,13 +24,37 @@ except Exception:
 
 from versus_map_helper import build_flag_map_canvas, build_versus_map_rig
 
+try:
+    from versus_cutout import (
+        BAD_IMG_WORDS,
+        fetch_transparent_wikimedia_png,
+        is_bad_thumbnail,
+        is_landmark_query,
+        looks_like_map_or_diagram,
+        prepare_versus_subject,
+    )
+    _HAS_CUTOUT_ENGINE = True
+except Exception:
+    _HAS_CUTOUT_ENGINE = False
+    BAD_IMG_WORDS = (
+        "flag_of_", "locator_map", "map_of_", "_map.", "_map_", "route_map",
+        "railway_map", "line_map", "diagram", "chart", "coat_of_arms", "emblem",
+        "seal_of_", "location_", ".svg", "network_map", "system_map",
+        "shinkansen_map", "route", "corridor", "network",
+    )
+
+    def looks_like_map_or_diagram(_img):
+        return False
+
 W, H = 1080, 1920
 FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
 os.makedirs(WORK_DIR, exist_ok=True)
+WHOOSH_SFX = os.path.join(BASE_DIR, "intro_whoosh.wav")
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/4.2 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/4.4 (contact: local-render)"}
 _FONT_CACHE = {}
+_DIM_LAYER = Image.new("RGBA", (W, H), (4, 8, 18, 28))
 
 
 def get_font(size):
@@ -74,30 +98,34 @@ def ease_in_out(x):
 
 
 # ---------------------------------------------------------------------------
-# Guaranteed Element / Cutout Fetcher (filters out maps/diagrams + 2-pass retry)
+# Cutout-First Element Fetcher (Transparent PNG -> imgsearch -> Wikipedia)
 # ---------------------------------------------------------------------------
-
-BAD_IMG_WORDS = (
-    "flag_of_", "locator_map", "map_of_", "_map.", "_map_", "route_map",
-    "railway_map", "line_map", "diagram", "chart", "coat_of_arms", "emblem",
-    "seal_of_", "location_", ".svg", "network_map", "system_map",
-)
-
 
 def _fetch_wikimedia_image(query, out_path, fallback_query=None):
     """Reliable free photo fetcher via Wikipedia API, rejecting maps/diagrams."""
     queries = []
     for raw_q in (query, fallback_query):
-        cq = re.sub(r"\b(transparent|png|cutout|vector|icon)\b", "", str(raw_q or ""), flags=re.IGNORECASE).strip()
+        cq = re.sub(
+            r"\b(transparent|png|cutout|vector|icon|isolated)\b",
+            "",
+            str(raw_q or ""),
+            flags=re.IGNORECASE,
+        ).strip()
         if cq and cq not in queries:
             queries.append(cq)
+
+    # Extra photo-oriented fallback if first queries return maps
+    if queries:
+        extra = f"{queries[0]} photo"
+        if extra not in queries:
+            queries.append(extra)
 
     for clean_q in queries:
         try:
             enc = urllib.parse.quote(clean_q)
             url = (
                 "https://en.wikipedia.org/w/api.php?action=query&format=json"
-                f"&generator=search&gsrsearch={enc}&gsrlimit=6"
+                f"&generator=search&gsrsearch={enc}&gsrlimit=8"
                 "&prop=pageimages&piprop=thumbnail&pithumbsize=720"
             )
             req = urllib.request.Request(url, headers=HEADERS)
@@ -117,6 +145,8 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
                     raw = ir.read()
                 if len(raw) > 2500:
                     img = Image.open(io.BytesIO(raw)).convert("RGBA")
+                    if looks_like_map_or_diagram(img):
+                        continue
                     img.save(out_path, "PNG")
                     return out_path
         except Exception:
@@ -125,9 +155,25 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
 
 
 def auto_fetch_image(query, out_path, fallback_query=None):
-    """Auto-fetch subject image using imgsearch.py first, then Wikipedia photo fallback."""
+    """
+    Cutout-first subject fetcher with visual map-rejection guard:
+      1. Direct transparent PNG from Wikimedia Commons (non-landmarks)
+      2. Project's imgsearch.py (rejected if visual pixel check sees a map/diagram)
+      3. Wikipedia pageimages photo fallback (maps/diagrams filtered out)
+    """
     if os.path.exists(out_path) and os.path.getsize(out_path) > 2000:
-        return out_path
+        if not looks_like_map_or_diagram(out_path):
+            return out_path
+        try:
+            os.remove(out_path)
+        except Exception:
+            pass
+
+    if _HAS_CUTOUT_ENGINE and query and not is_landmark_query(query):
+        cut_hit = fetch_transparent_wikimedia_png(query, out_path, fallback_query=fallback_query)
+        if cut_hit and os.path.exists(cut_hit) and os.path.getsize(cut_hit) > 2000:
+            return cut_hit
+
     imgsearch_py = os.path.join(BASE_DIR, "imgsearch.py")
     if os.path.exists(imgsearch_py) and query:
         try:
@@ -137,6 +183,12 @@ def auto_fetch_image(query, out_path, fallback_query=None):
             ]:
                 res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=18)
                 if res.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 2000:
+                    if looks_like_map_or_diagram(out_path):
+                        try:
+                            os.remove(out_path)
+                        except Exception:
+                            pass
+                        break
                     return out_path
         except Exception:
             pass
@@ -153,30 +205,36 @@ def _is_transparent_cutout(img_rgba):
     return (transparent_px / float(total)) > 0.08
 
 
-def load_premium_element(path, side="left", target_size=(460, 320)):
+def load_premium_element(path, side="left", query="", target_size=(460, 320)):
     """
-    Compact, sleek floating visual card placed ABOVE the map so the country/state
-    map remains 100% visible underneath.
+    Prepare the subject visual in reference viral style:
+      - Uses versus_cutout.py (transparent PNG / AI cutout / offline floodfill)
+        to render a floating white-outlined die-cut sticker directly over the map.
+      - Falls back to aspect-safe floating sticker card for landmarks or wide items.
+    Returns (RGBA_Image, is_cutout_bool).
     """
     if not path or not os.path.exists(path):
-        return None
+        return None, False
+
+    if _HAS_CUTOUT_ENGINE:
+        return prepare_versus_subject(path, query=query, side=side, max_size=(540, 400))
+
     try:
         img = Image.open(path).convert("RGBA")
         accent = (56, 189, 248) if side == "right" else (250, 204, 21)
 
         if _is_transparent_cutout(img):
-            img = ImageOps.contain(img, (480, 350), Image.Resampling.LANCZOS)
+            img = ImageOps.contain(img, (500, 370), Image.Resampling.LANCZOS)
             pad = 30
             canvas = Image.new("RGBA", (img.width + pad * 2, img.height + pad * 2), (0, 0, 0, 0))
             sh_mask = img.split()[3].filter(ImageFilter.GaussianBlur(radius=12))
             sh_img = Image.new("RGBA", img.size, (0, 0, 0, 175))
             canvas.paste(sh_img, (pad, pad + 14), sh_mask)
             canvas.paste(img, (pad, pad), img)
-            return canvas
+            return canvas, True
 
         cw, ch = target_size
         photo = ImageOps.fit(img.convert("RGB"), (cw, ch), Image.Resampling.LANCZOS).convert("RGBA")
-
         radius = 24
         mask = Image.new("L", (cw, ch), 0)
         ImageDraw.Draw(mask).rounded_rectangle([0, 0, cw, ch], radius=radius, fill=255)
@@ -184,7 +242,6 @@ def load_premium_element(path, side="left", target_size=(460, 320)):
 
         pad = 34
         canvas = Image.new("RGBA", (cw + pad * 2, ch + pad * 2), (0, 0, 0, 0))
-
         sh = Image.new("L", (cw + pad * 2, ch + pad * 2), 0)
         ImageDraw.Draw(sh).rounded_rectangle(
             [pad, pad + 14, pad + cw, pad + ch + 14], radius=radius, fill=200
@@ -211,9 +268,9 @@ def load_premium_element(path, side="left", target_size=(460, 320)):
             outline=(255, 255, 255, 235),
             width=4,
         )
-        return canvas
+        return canvas, False
     except Exception:
-        return None
+        return None, False
 
 
 def auto_generate_tts(text, out_audio):
@@ -261,10 +318,8 @@ def get_audio_duration(audio_path, default_dur=2.5):
     try:
         res = subprocess.run(
             [
-                "ffprobe", "-v", "error",
-                "-show_entries", "format=duration",
-                "-of", "default=noprint_wrappers=1:nokey=1",
-                audio_path,
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", audio_path,
             ],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -477,10 +532,10 @@ def _convert_plan_scenes_to_beats(data, side_labels):
 
 
 # ---------------------------------------------------------------------------
-# Refined Compact Typography
+# Bold Reference-Style Kinetic Typography
 # ---------------------------------------------------------------------------
 
-def _fit_wrapped_text(text, max_width=860, max_lines=2, start_size=54, min_size=34):
+def _fit_wrapped_text(text, max_width=860, max_lines=2, start_size=58, min_size=34):
     clean = re.sub(r"\s+", " ", str(text or "").strip()).upper()
     if not clean:
         return [], get_font(start_size)
@@ -488,7 +543,7 @@ def _fit_wrapped_text(text, max_width=860, max_lines=2, start_size=54, min_size=
     tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
 
     def _measure(s, font):
-        bb = tmp.textbbox((0, 0), s, font=font, stroke_width=5)
+        bb = tmp.textbbox((0, 0), s, font=font, stroke_width=6)
         return bb[2] - bb[0]
 
     def _wrap_for_font(font):
@@ -532,12 +587,12 @@ def _build_kicker_pill(text, side="left"):
     w, h = tw + pad_x * 2, th + pad_y * 2
     canvas = Image.new("RGBA", (w + 8, h + 10), (0, 0, 0, 0))
     d = ImageDraw.Draw(canvas)
-    d.rounded_rectangle([4, 4, 4 + w, 4 + h], radius=h // 2, fill=(12, 18, 32, 220), outline=(*accent, 215), width=2)
+    d.rounded_rectangle([4, 4, 4 + w, 4 + h], radius=h // 2, fill=(12, 18, 32, 225), outline=(*accent, 220), width=2)
     d.text((4 + pad_x - bb[0], 4 + pad_y - bb[1]), clean, font=font, fill=(*accent, 255))
     return canvas
 
 
-def _build_torn_brush_overlay(text, seed=1, start_size=52, max_width=840):
+def _build_torn_brush_overlay(text, seed=1, start_size=56, max_width=840):
     lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=34)
     if not lines:
         return None, None
@@ -555,7 +610,7 @@ def _build_torn_brush_overlay(text, seed=1, start_size=52, max_width=840):
         total_lh += lh
     total_lh += line_gap * max(0, len(lines) - 1)
 
-    pad_x, pad_y = 34, 18
+    pad_x, pad_y = 36, 18
     extra_margin = 28
     bw, bh = max_lw + pad_x * 2, total_lh + pad_y * 2
     cw, ch = bw + extra_margin * 2, bh + extra_margin * 2
@@ -580,8 +635,8 @@ def _build_torn_brush_overlay(text, seed=1, start_size=52, max_width=840):
         jag = rng.uniform(-12, -2) if i % 2 == 1 else rng.uniform(-6, 10)
         pts.append((x0 + jag, y0 + bh * (i / 6.0)))
 
-    d.polygon([(px + 5, py + 8) for px, py in pts], fill=(0, 0, 0, 145))
-    d.polygon(pts, fill=(250, 204, 21, 250))
+    d.polygon([(px + 5, py + 8) for px, py in pts], fill=(0, 0, 0, 155))
+    d.polygon(pts, fill=(250, 204, 21, 252))
 
     cur_y = y0 + pad_y
     for ln, lw, lh, ox, oy in line_metrics:
@@ -596,19 +651,19 @@ def _build_torn_brush_overlay(text, seed=1, start_size=52, max_width=840):
         ((sx + 2, sy - 10), (sx + 8, sy - 28)),
         ((sx + 10, sy + 2), (sx + 26, sy - 10)),
     ]:
-        sd.line([p1, p2], fill=(0, 0, 0, 140), width=7)
+        sd.line([p1, p2], fill=(0, 0, 0, 145), width=7)
         sd.line([p1, p2], fill=(255, 255, 255, 255), width=4)
 
     return canvas, sparks
 
 
-def _build_outlined_text_overlay(text, start_size=56, max_width=860):
+def _build_outlined_text_overlay(text, start_size=62, max_width=860):
     lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=36)
     if not lines:
         return None
 
     tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-    stroke_w = 7
+    stroke_w = 8
     line_gap = 12
     metrics = []
     max_lw = 0
@@ -621,7 +676,7 @@ def _build_outlined_text_overlay(text, start_size=56, max_width=860):
         total_lh += lh
     total_lh += line_gap * max(0, len(lines) - 1)
 
-    pad = 24
+    pad = 26
     canvas = Image.new("RGBA", (max_lw + pad * 2, total_lh + pad * 2), (0, 0, 0, 0))
     d = ImageDraw.Draw(canvas)
 
@@ -629,7 +684,7 @@ def _build_outlined_text_overlay(text, start_size=56, max_width=860):
     for ln, lw, lh, ox, oy in metrics:
         tx = pad + (max_lw - lw) // 2 - ox
         ty = cur_y - oy
-        d.text((tx + 5, ty + 8), ln, font=font, fill=(0, 0, 0, 200), stroke_width=stroke_w, stroke_fill=(0, 0, 0, 200))
+        d.text((tx + 5, ty + 8), ln, font=font, fill=(0, 0, 0, 210), stroke_width=stroke_w, stroke_fill=(0, 0, 0, 210))
         d.text((tx, ty), ln, font=font, fill=(255, 255, 255, 255), stroke_width=stroke_w, stroke_fill=(10, 14, 24, 255))
         cur_y += lh + line_gap
 
@@ -648,9 +703,9 @@ def _prepare_beat_overlays(beat, idx, place_label):
     beat["_outline_main"] = None
 
     if style == "outline":
-        beat["_outline_main"] = _build_outlined_text_overlay(title, start_size=56, max_width=860)
+        beat["_outline_main"] = _build_outlined_text_overlay(title, start_size=62, max_width=860)
     else:
-        beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=52, max_width=840)
+        beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=56, max_width=840)
 
 
 # ---------------------------------------------------------------------------
@@ -674,11 +729,11 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
         wide_cam = cams["wide"]
         src_cam = cams[prev_side] if (prev_side in cams) else wide_cam
 
-        # Shift camera focus slightly UP so the country sits cleanly in the lower-middle (below the photo card!)
+        # Shift camera focus slightly UP so the country sits cleanly below the cutout sticker
         dst_cy = dst_cam["cy"] - dst_cam["h"] * 0.06
         src_cy = src_cam["cy"] - src_cam["h"] * 0.06 if (prev_side in cams) else wide_cam["cy"]
 
-        fly_dur = 0.72
+        fly_dur = 0.65
         if t_local < fly_dur:
             p = ease_in_out(t_local / fly_dur)
             arc = math.sin(math.pi * p) if prev_side in cams and prev_side != side else (1.0 - p) * 0.35
@@ -686,8 +741,8 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
             cy = src_cy + (dst_cy - src_cy) * p
             base_w = src_cam["w"] + (dst_cam["w"] - src_cam["w"]) * p
             base_h = src_cam["h"] + (dst_cam["h"] - src_cam["h"]) * p
-            w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.82)
-            h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.82)
+            w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.80)
+            h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.80)
             return _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
 
         hold_p = ease_in_out((t_local - fly_dur) / max(0.2, duration - fly_dur))
@@ -737,31 +792,35 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, prev_side=None):
     cam_frame = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
     img = cam_frame.convert("RGBA")
 
-    # 2. Compact Floating Element Card ABOVE the map (pops in AFTER fly-over lands at 0.68s)
-    asset = beat.get("_asset")
-    if asset is not None and t_local >= 0.66:
-        ep = min(1.0, (t_local - 0.66) / 0.28)
-        _paste_pop_scale(img, asset, W // 2, 460, ep)
+    # Subtle background wash once fly-over lands so cutout & bold text pop cleanly
+    if t_local >= 0.62:
+        img.alpha_composite(_DIM_LAYER)
 
-    # 3. Compact Kicker + Title BELOW the map (clean safe zone, zero overlap)
+    # 2. Floating Die-Cut Sticker / Cutout ABOVE the map (pops in right after fly-over lands)
+    asset = beat.get("_asset")
+    if asset is not None and t_local >= 0.62:
+        ep = min(1.0, (t_local - 0.62) / 0.26)
+        _paste_pop_scale(img, asset, W // 2, 465, ep)
+
+    # 3. Compact Kicker + Bold Viral Title BELOW the map (clean safe zone, zero overlap)
     kicker_pill = beat.get("_kicker_pill")
     brush_main = beat.get("_brush_main")
     sparks_main = beat.get("_sparks_main")
     outline_main = beat.get("_outline_main")
 
-    if kicker_pill is not None and t_local >= 0.72:
-        kp = min(1.0, (t_local - 0.72) / 0.22)
-        _paste_pop_scale(img, kicker_pill, W // 2, 1390, kp)
+    if kicker_pill is not None and t_local >= 0.68:
+        kp = min(1.0, (t_local - 0.68) / 0.20)
+        _paste_pop_scale(img, kicker_pill, W // 2, 1380, kp)
 
-    if t_local >= 0.78:
-        tp_txt = min(1.0, (t_local - 0.78) / 0.24)
-        anchor_y = 1485
+    if t_local >= 0.72:
+        tp_txt = min(1.0, (t_local - 0.72) / 0.22)
+        anchor_y = 1480
         if brush_main is not None:
             bx = (W - brush_main.width) // 2
             by = anchor_y - brush_main.height // 2
             _paste_wipe_left_to_right(img, brush_main, bx, by, tp_txt)
-            if sparks_main is not None and t_local >= 0.94:
-                sp = min(1.0, (t_local - 0.94) / 0.14)
+            if sparks_main is not None and t_local >= 0.88:
+                sp = min(1.0, (t_local - 0.88) / 0.14)
                 _paste_pop_scale(img, sparks_main, bx + brush_main.width // 2, by + brush_main.height // 2, sp)
         elif outline_main is not None:
             _paste_pop_scale(img, outline_main, W // 2, anchor_y, tp_txt)
@@ -790,22 +849,24 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     if not beats and data.get("scenes"):
         beats = _convert_plan_scenes_to_beats(data, side_labels)
 
+    has_whoosh = os.path.exists(WHOOSH_SFX) and os.path.getsize(WHOOSH_SFX) > 1000
     temp_dir = tempfile.mkdtemp(prefix="versus_")
     segment_files = []
     prev_side = None
 
-    print(f"[Versus Studio] Rendering {len(beats)} beats with non-overlapping layout + retried TTS...")
+    print(f"[Versus Studio] Rendering {len(beats)} beats with AI cutout + map guard + whoosh SFX...")
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
         place_label = side_labels[0] if side == "left" else side_labels[1]
         title = str(b.get("title") or "").strip()
 
         img_path = b.get("image")
+        query = b.get("image_query") or f"{title} {place_label}".strip()
         if not img_path or not os.path.exists(img_path):
-            query = b.get("image_query") or f"{title} {place_label}".strip()
-            auto_img = os.path.join(WORK_DIR, f"elem2_{abs(hash(query)) % 999999}.png")
+            auto_img = os.path.join(WORK_DIR, f"elem4_{abs(hash(query)) % 999999}.png")
             img_path = auto_fetch_image(query, auto_img, fallback_query=title)
-        b["_asset"] = load_premium_element(img_path, side=side)
+        asset_img, is_cutout = load_premium_element(img_path, side=side, query=query)
+        b["_asset"] = asset_img
         _prepare_beat_overlays(b, idx, place_label)
 
         vo_text = b.get("vo", "")
@@ -814,6 +875,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         dur = get_audio_duration(audio_path, float(b.get("duration", 2.5)))
 
         seg_mp4 = os.path.join(temp_dir, f"seg_{idx}.mp4")
+        use_whoosh = has_whoosh and (idx == 0 or side != prev_side)
         cmd = [
             "ffmpeg", "-y",
             "-f", "rawvideo", "-vcodec", "rawvideo",
@@ -821,10 +883,38 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
             "-i", "-",
         ]
         if audio_path and os.path.exists(audio_path):
-            cmd += ["-i", audio_path, "-af", "apad", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
+            if use_whoosh:
+                cmd += [
+                    "-i", audio_path,
+                    "-i", WHOOSH_SFX,
+                    "-filter_complex",
+                    "[1:a]aresample=44100,apad[vo];"
+                    "[2:a]atrim=0:0.55,afade=t=out:st=0.28:d=0.27,volume=0.20,aresample=44100[sfx];"
+                    "[vo][sfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+                    "-map", "0:v", "-map", "[aout]",
+                    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest",
+                ]
+            else:
+                cmd += ["-i", audio_path, "-af", "apad", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
         else:
-            cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
-        cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast", seg_mp4]
+            if use_whoosh:
+                cmd += [
+                    "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                    "-i", WHOOSH_SFX,
+                    "-filter_complex",
+                    "[1:a]aresample=44100[sil];"
+                    "[2:a]atrim=0:0.55,afade=t=out:st=0.28:d=0.27,volume=0.22,aresample=44100[sfx];"
+                    "[sil][sfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+                    "-map", "0:v", "-map", "[aout]",
+                    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest",
+                ]
+            else:
+                cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
+
+        cmd += [
+            "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
+            "-pix_fmt", "yuv420p", "-preset", "veryfast", seg_mp4,
+        ]
 
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         frames = max(1, int(dur * FPS))
@@ -845,9 +935,9 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
 
         prev_side = side
         segment_files.append(seg_mp4)
-        has_img = "IMG" if b["_asset"] is not None else "NO-IMG"
-        has_aud = "VO" if (audio_path and os.path.exists(audio_path)) else "MUTE"
-        print(f"  - Beat {idx + 1}/{len(beats)} [{side}] '{title}' ({has_img}, {has_aud}, {dur:.1f}s)")
+        vis_tag = "CUTOUT" if (b["_asset"] is not None and is_cutout) else ("CARD" if b["_asset"] is not None else "NO-IMG")
+        has_aud = "VO+SFX" if (audio_path and os.path.exists(audio_path) and use_whoosh) else ("VO" if (audio_path and os.path.exists(audio_path)) else "MUTE")
+        print(f"  - Beat {idx + 1}/{len(beats)} [{side}] '{title}' ({vis_tag}, {has_aud}, {dur:.1f}s)")
 
     out_dir = os.path.dirname(os.path.abspath(output_mp4))
     if out_dir:
@@ -858,8 +948,10 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         with open(concat_list, "w", encoding="utf-8") as cf:
             for seg in segment_files:
                 cf.write(f"file '{seg}'\n")
+
+        tmp_out = output_mp4 + ".tmp.mp4"
         res = subprocess.run(
-            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c", "copy", output_mp4],
+            ["ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list, "-c", "copy", "-movflags", "+faststart", tmp_out],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         )
@@ -867,13 +959,16 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
             subprocess.run(
                 [
                     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
-                    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-preset", "veryfast",
-                    "-c:a", "aac", "-ar", "44100", "-ac", "2", output_mp4,
+                    "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
+                    "-pix_fmt", "yuv420p", "-preset", "veryfast",
+                    "-c:a", "aac", "-ar", "44100", "-ac", "2",
+                    "-movflags", "+faststart", tmp_out,
                 ],
                 check=True,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
             )
+        os.replace(tmp_out, output_mp4)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
     print(f"Rendered Versus Studio map video: {output_mp4}")
