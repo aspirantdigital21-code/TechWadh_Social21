@@ -1258,6 +1258,13 @@ function modeEnginesMenu(modeKey){
 var MODE_CONTROLS_PATH = "/sdcard/Movies/NewsReel/assets/mode_controls.json";
 
 var MODE_CONTROL_DEFS = {
+  motion: {
+    label: "Motion Graphics Studio 5.2",
+    themes: ["auto", "midnight_blue", "charcoal_gold", "clean_ivory", "emerald_dark", "crimson_slate", "violet_neon"],
+    huds: ["auto", "top_progress", "minimal_dot", "step_pill", "frame_counter"],
+    transitions: ["auto", "slide_fade", "whip_slide", "zoom_punch", "hard_cut"],
+    captions: ["auto", "floating_halo", "highlight_pill", "lower_bar", "kinetic_pop"]
+  },
   sketch_studio: {
     label: "Minimal Sketch / Chalkboard 1.0",
     themes: ["auto", "obsidian_chalk", "slate_green", "blueprint_navy", "parchment_ink", "charcoal_amber", "warm_cream", "midnight_plum", "forest_board", "sepia_draft", "graphite_mono"],
@@ -4197,7 +4204,7 @@ function motionReady(){
 function motionInputMenu(){
   while(true){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("motion"):"Auto";
-    var c=sheet("Motion Graphics Studio · "+eng,["Topic / explainer","Article link","Full article (open page)","Photo / OCR","🎛  Select Engines ["+eng+"]"]);
+    var c=sheet("Motion Graphics Studio · "+eng,["Topic / explainer","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("motion"):eng)+"]"]);
     if(c<0)return;
     if(c===4){modeEnginesMenu("motion");continue;}
     var input={motion_graphics:true};
@@ -4478,7 +4485,7 @@ function uiStudioReady(){
 function uiStudioInputMenu(){
   while(true){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("ui_studio"):"Auto";
-    var c=sheet("Viral UI Studio 4.0 · "+eng,["Topic / explainer","Article link","Full article (open page)","Photo / OCR","🎛  Select Engines ["+eng+"]"]);
+    var c=sheet("Viral UI Studio 4.0 · "+eng,["Topic / explainer","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("ui_studio"):eng)+"]"]);
     if(c<0)return;
     if(c===4){modeEnginesMenu("ui_studio");continue;}
     var input={ui_studio:true,motion_graphics:true};
@@ -4620,7 +4627,7 @@ function docStudioReady(){
 function docStudioInputMenu(){
   while(true){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("doc_studio"):"Auto";
-    var c=sheet("Documentary Board 2.0 · "+eng,["Topic / case study","Article link","Full article (open page)","Photo / OCR","🎛  Select Engines ["+eng+"]"]);
+    var c=sheet("Documentary Board 2.0 · "+eng,["Topic / case study","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("doc_studio"):eng)+"]"]);
     if(c<0)return;
     if(c===4){modeEnginesMenu("doc_studio");continue;}
     var input={doc_studio:true,motion_graphics:true};
@@ -4755,7 +4762,7 @@ function sketchStudioReady(){
 function sketchStudioInputMenu(){
   while(true){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("sketch_studio"):"Auto";
-    var c=sheet("Minimal Sketch / Chalkboard 1.0 · "+eng,["Topic / framework","Article link","Full article (open page)","Photo / OCR","🎛  Select Engines ["+eng+"]"]);
+    var c=sheet("Minimal Sketch / Chalkboard 1.0 · "+eng,["Topic / framework","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("sketch_studio"):eng)+"]"]);
     if(c<0)return;
     if(c===4){modeEnginesMenu("sketch_studio");continue;}
     var input={sketch_studio:true,motion_graphics:true};

@@ -8,7 +8,7 @@ function sketchStudioReady(){
 function sketchStudioInputMenu(){
   while(true){
     var eng=typeof modeEnginesSummary==="function"?modeEnginesSummary("sketch_studio"):"Auto";
-    var c=sheet("Minimal Sketch / Chalkboard 1.0 · "+eng,["Topic / framework","Article link","Full article (open page)","Photo / OCR","🎛  Select Engines ["+eng+"]"]);
+    var c=sheet("Minimal Sketch / Chalkboard 1.0 · "+eng,["Topic / framework","Article link","Full article (open page)","Photo / OCR","🎛  Controls ["+(typeof modeControlsSummary==="function"?modeControlsSummary("sketch_studio"):eng)+"]"]);
     if(c<0)return;
     if(c===4){modeEnginesMenu("sketch_studio");continue;}
     var input={sketch_studio:true,motion_graphics:true};

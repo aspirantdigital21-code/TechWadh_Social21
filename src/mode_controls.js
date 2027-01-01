@@ -2,6 +2,13 @@
 var MODE_CONTROLS_PATH = "/sdcard/Movies/NewsReel/assets/mode_controls.json";
 
 var MODE_CONTROL_DEFS = {
+  motion: {
+    label: "Motion Graphics Studio 5.2",
+    themes: ["auto", "midnight_blue", "charcoal_gold", "clean_ivory", "emerald_dark", "crimson_slate", "violet_neon"],
+    huds: ["auto", "top_progress", "minimal_dot", "step_pill", "frame_counter"],
+    transitions: ["auto", "slide_fade", "whip_slide", "zoom_punch", "hard_cut"],
+    captions: ["auto", "floating_halo", "highlight_pill", "lower_bar", "kinetic_pop"]
+  },
   sketch_studio: {
     label: "Minimal Sketch / Chalkboard 1.0",
     themes: ["auto", "obsidian_chalk", "slate_green", "blueprint_navy", "parchment_ink", "charcoal_amber", "warm_cream", "midnight_plum", "forest_board", "sepia_draft", "graphite_mono"],
