@@ -254,6 +254,7 @@ def main():
     args = ap.parse_args()
     job_dir = Path(args.job)
     out_mp4 = job_dir / "debate_final.mp4"
+    tmp_mp4 = job_dir / "_tmp_debate.mp4"
 
     inp = json.loads((job_dir / "input.json").read_text(encoding="utf-8")) if (job_dir / "input.json").exists() else {}
     plan = json.loads((job_dir / "plan.json").read_text(encoding="utf-8")) if (job_dir / "plan.json").exists() else {}
@@ -303,7 +304,7 @@ def main():
     cmd += [
         "-c:v", "libx264", "-profile:v", "main", "-level", "4.0", "-preset", "veryfast",
         "-b:v", "9M", "-maxrate", "12M", "-bufsize", "16M",
-        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_mp4)
+        "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(tmp_mp4)
     ]
 
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -326,6 +327,8 @@ def main():
 
     proc.stdin.close()
     proc.wait()
+    if tmp_mp4.exists() and tmp_mp4.stat().st_size > 10000:
+        tmp_mp4.replace(out_mp4)
     print("JOB RENDERED:", json.dumps({"mp4": str(out_mp4), "frames": frame_idx, "fps": FPS, "speakers": [name_a, name_b]}))
 
 if __name__ == "__main__":
