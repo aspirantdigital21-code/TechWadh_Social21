@@ -45,6 +45,7 @@ function versusStudioInputMenu(){
     if(!t || !String(t).trim()) return;
     var payload = {
       versus_studio: true,
+      motion_graphics: true,
       topic: c === 0 ? String(t).trim() : "",
       url: c === 1 ? String(t).trim() : ""
     };
