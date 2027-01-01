@@ -48,7 +48,7 @@ function versusStudioInputMenu(){
       topic: c === 0 ? String(t).trim() : "",
       url: c === 1 ? String(t).trim() : ""
     };
-    run(false, payload);
+    runJob(false, payload);
     return;
   }
 }
