@@ -232,13 +232,13 @@ function imageModeMenu() {
 }
 
 function configureNewJob(motion){
-  var sketchStudio=motion==="sketch_studio",docStudio=motion==="doc_studio",uiStudio=motion==="ui_studio",adaptive=motion==="adaptive",creative=motion==="creative"||adaptive;
-  var modeKey=sketchStudio?"sketch_studio":docStudio?"doc_studio":uiStudio?"ui_studio":(!creative&&motion)?"motion":null;
+  var versusStudio=motion==="versus_studio",sketchStudio=motion==="sketch_studio",docStudio=motion==="doc_studio",uiStudio=motion==="ui_studio",adaptive=motion==="adaptive",creative=motion==="creative"||adaptive;
+  var modeKey=versusStudio?"versus_studio":sketchStudio?"sketch_studio":docStudio?"doc_studio":uiStudio?"ui_studio":(!creative&&motion)?"motion":null;
   var last=readJson(C.root+"/assets/last_job.json",{}), cfg={length:LENGTHS[last.length_index==null?1:last.length_index]||LENGTHS[1],provider:PROVIDERS[last.provider]?last.provider:"chatgpt",reference_mode:readJson(C.root+"/assets/reference_mode.json",{mode:"auto"}).mode,provider_window:last.provider_window==="full"?"full":"floating"};
   if(creative){cfg.creative_method="app";cfg.creative_bgm=false;cfg.creative_sfx=true;if(adaptive)cfg.adaptive_media=false;}
   while(true){
     var voice=loadVoiceCfg(), image=loadImgCfg();
-    var title=sketchStudio?"Minimal Sketch / Chalkboard 1.0 — settings":docStudio?"Documentary Evidence Board 2.0 — settings":uiStudio?"Viral UI Studio 4.0 — settings":adaptive?"Adaptive Visual Studio — settings":creative?"Dynamic Creative Studio — settings":motion?"Motion Graphics — review settings":"New reel — review settings";
+    var title=versusStudio?"Versus Studio (Map & Compare) — settings":sketchStudio?"Minimal Sketch / Chalkboard 1.0 — settings":docStudio?"Documentary Evidence Board 2.0 — settings":uiStudio?"Viral UI Studio 4.0 — settings":adaptive?"Adaptive Visual Studio — settings":creative?"Dynamic Creative Studio — settings":motion?"Motion Graphics — review settings":"New reel — review settings";
     var rows=[
       {id:"duration", label:"Duration: ~"+cfg.length.sec+"s / "+cfg.length.scenes+" scenes"},
       {id:"provider", label:"Provider: "+PROVIDERS[cfg.provider].name}

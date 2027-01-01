@@ -70,7 +70,7 @@ function pipeline(resume, topic) {
     job=pending;active=chooseProvider(job);
     if(!files.exists(job+"/job_settings.json"))snapshotJob({length:lengthCfg()||LENGTHS[1],provider:active.key,reference_mode:getReferenceMode()});
   }else{
-    var config=configureNewJob(topic&&topic.sketch_studio?"sketch_studio":topic&&topic.doc_studio?"doc_studio":topic&&topic.ui_studio?"ui_studio":topic&&topic.adaptive_visual?"adaptive":topic&&topic.dynamic_creative?"creative":!!(topic&&topic.motion_graphics)); if(!config)fail("Cancelled — no job created");
+    var config=configureNewJob(topic&&topic.versus_studio?"versus_studio":topic&&topic.sketch_studio?"sketch_studio":topic&&topic.doc_studio?"doc_studio":topic&&topic.ui_studio?"ui_studio":topic&&topic.adaptive_visual?"adaptive":topic&&topic.dynamic_creative?"creative":!!(topic&&topic.motion_graphics)); if(!config)fail("Cancelled — no job created");
     active=PROVIDERS[config.provider];job=C.root+"/"+Date.now();files.ensureDir(job+"/");
     save(job+"/input.json",JSON.stringify(topic||{article:true}));
     snapshotJob(config);
