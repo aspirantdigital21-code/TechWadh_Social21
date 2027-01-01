@@ -1,3 +1,4 @@
+import re
 import os
 import json
 import shutil
@@ -205,7 +206,17 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
 
     theme_name = data.get("theme", "geo_map")
     theme = VERSUS_THEMES.get(theme_name, VERSUS_THEMES["geo_map"])
-    side_labels = [data.get("left_label", "India"), data.get("right_label", "Pakistan")]
+    side_labels = [data.get("left_label", ""), data.get("right_label", "")]
+    if not side_labels[0] or not side_labels[1]:
+        t = str(data.get("title_en") or "")
+        m = re.split(r"\bvs\.?\b", t, flags=re.IGNORECASE)
+        if len(m) >= 2:
+            side_labels = [
+                re.sub(r"\bcomparison\b", "", m[0], flags=re.IGNORECASE).strip() or "India",
+                re.sub(r"\bcomparison\b", "", m[1], flags=re.IGNORECASE).strip() or "USA",
+            ]
+        else:
+            side_labels = ["India", "USA"]
 
     print(f"[Versus Studio] Preparing map canvases for {side_labels[0]} vs {side_labels[1]}...")
     bg_cache = {}
@@ -217,6 +228,40 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
             bg_cache[side] = build_flag_map_canvas(label, W, H)
 
     beats = data.get("beats", [])
+    if not beats and data.get("scenes"):
+        beats = []
+        for idx, sc in enumerate(data["scenes"]):
+            mot = sc.get("motion") or {}
+            items = mot.get("items") or []
+            if len(items) >= 2:
+                # Split comparison into left + right beats
+                left_val = str(items[0].get("value") or items[0].get("label") or "")
+                right_val = str(items[1].get("value") or items[1].get("label") or "")
+                beats.append({
+                    "side": "left",
+                    "title": left_val,
+                    "sub": f"{sc.get('caption_en', '')} · {side_labels[0]}".strip(" ·"),
+                    "vo": sc.get("line", ""),
+                    "image_query": f"{side_labels[0]} {left_val} transparent PNG",
+                    "duration": 3.0,
+                })
+                beats.append({
+                    "side": "right",
+                    "title": right_val,
+                    "sub": f"{sc.get('caption_en', '')} · {side_labels[1]}".strip(" ·"),
+                    "vo": "",
+                    "image_query": f"{side_labels[1]} {right_val} transparent PNG",
+                    "duration": 2.6,
+                })
+            else:
+                beats.append({
+                    "side": "left" if idx % 2 == 0 else "right",
+                    "title": sc.get("caption_en", ""),
+                    "sub": sc.get("label", ""),
+                    "vo": sc.get("line", ""),
+                    "image_query": f"{sc.get('caption_en', '')} {side_labels[idx % 2]} transparent PNG",
+                    "duration": 3.0,
+                })
     temp_dir = tempfile.mkdtemp(prefix="versus_")
     segment_files = []
 
