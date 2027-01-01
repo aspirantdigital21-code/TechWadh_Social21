@@ -2,7 +2,14 @@
 var MODE_CONTROLS_PATH = "/sdcard/Movies/NewsReel/assets/mode_controls.json";
 
 var MODE_CONTROL_DEFS = {
-motion: {
+  debate_studio: {
+    label: "Dual-Voice Debate / Podcast 1.0",
+    themes: ["auto", "midnight_studio", "podcast_noir", "crimson_clash", "emerald_room", "amber_lounge", "indigo_broadcast", "slate_newsroom", "cream_editorial", "violet_mic", "graphite_pro"],
+    huds: ["auto", "top_progress", "live_badge", "speaker_pill", "minimal_clean"],
+    transitions: ["auto", "slide_fade", "whip_slide", "zoom_punch", "hard_cut"],
+    captions: ["auto", "speaker_bar", "highlight_pill", "bold_halo", "kinetic_pop"]
+  },
+  motion: {
     label: "Motion Graphics Studio 5.2",
     themes: ["auto", "midnight_blue", "charcoal_gold", "clean_ivory", "emerald_dark", "crimson_slate", "violet_neon"],
     huds: ["auto", "top_progress", "minimal_dot", "step_pill", "frame_counter"],
