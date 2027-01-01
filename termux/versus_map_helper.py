@@ -6,18 +6,35 @@ import re
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageOps
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAP_CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
 os.makedirs(MAP_CACHE_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/3.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/4.0 (contact: local-render)"}
 TILE_SZ = 512
+RIG_VERSION = "v4_fly"
 
 
 def _slug(text):
     return re.sub(r"[^a-z0-9]+", "_", str(text).lower()).strip("_") or "unknown"
+
+
+def _get_map_font(size):
+    candidates = [
+        "/system/fonts/Roboto-Bold.ttf",
+        "/system/fonts/Roboto-Medium.ttf",
+        "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, int(size))
+            except Exception:
+                pass
+    return ImageFont.load_default()
 
 
 def _fetch_bytes(url, timeout=10):
@@ -80,7 +97,7 @@ def _query_nominatim(place_name):
     q = urllib.parse.quote(place_name.strip())
     url = (
         f"https://nominatim.openstreetmap.org/search?q={q}"
-        "&format=jsonv2&polygon_geojson=1&polygon_threshold=0.003"
+        "&format=jsonv2&polygon_geojson=1&polygon_threshold=0.004"
         "&addressdetails=1&limit=4"
     )
     raw = _fetch_bytes(url, timeout=12)
@@ -104,28 +121,27 @@ def _render_dark_grid(width, height):
     return img
 
 
-def _apply_cinematic_vignette(img_rgba):
-    """Add smooth dark radial vignette around edges so the central territory pops."""
+def _apply_cinematic_vignette(img_rgba, strength=155):
     w, h = img_rgba.size
-    sw, sh = 180, 320
+    sw, sh = 180, 180
     vig = Image.new("L", (sw, sh), 0)
     px = vig.load()
     cx, cy = sw / 2.0, sh / 2.0
     for y in range(sh):
-        ny = (y - cy) / (sh * 0.52)
+        ny = (y - cy) / (sh * 0.54)
         for x in range(sw):
-            nx = (x - cx) / (sw * 0.58)
+            nx = (x - cx) / (sw * 0.54)
             dist = math.hypot(nx, ny)
-            val = max(0.0, min(1.0, (dist - 0.52) / 0.78))
-            px[x, y] = int((val * val) * 185)
+            val = max(0.0, min(1.0, (dist - 0.56) / 0.72))
+            px[x, y] = int((val * val) * strength)
     vig = vig.resize((w, h), Image.Resampling.BILINEAR)
     dark = Image.new("RGBA", (w, h), (3, 7, 16, 255))
     dark.putalpha(vig)
     return Image.alpha_composite(img_rgba, dark)
 
 
-def _fetch_satellite_background(cx, cy, zoom, width, height):
-    """Fetch clean Esri World Imagery satellite terrain (no cluttered city labels)."""
+def _fetch_satellite_canvas(cx, cy, zoom, width, height, include_borders=True):
+    """Fetch Esri World Imagery satellite terrain + optional subtle borders/neighbor labels."""
     n = 2 ** zoom
     center_px = cx * n * TILE_SZ
     center_py = cy * n * TILE_SZ
@@ -141,7 +157,7 @@ def _fetch_satellite_background(cx, cy, zoom, width, height):
     ty1 = int(math.floor(bottom_px / TILE_SZ))
 
     canvas = _render_dark_grid(width, height)
-    if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 40:
+    if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 64:
         return canvas, center_px, center_py, n
 
     coords = [(tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1) if 0 <= ty < n]
@@ -149,19 +165,25 @@ def _fetch_satellite_background(cx, cy, zoom, width, height):
     def _load_tile(pair):
         tx, ty = pair
         tx_wrap = tx % n
-        urls = [
-            f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
-            f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
-        ]
-        for url in urls:
-            try:
-                tile = Image.open(io.BytesIO(_fetch_bytes(url, timeout=8))).convert("RGB")
-                if tile.size != (TILE_SZ, TILE_SZ):
-                    tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.BILINEAR)
-                return tx, ty, tile
-            except Exception:
-                continue
-        return None
+        sat_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
+        ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
+        try:
+            tile = Image.open(io.BytesIO(_fetch_bytes(sat_url, timeout=8))).convert("RGBA")
+            if include_borders:
+                try:
+                    ref = Image.open(io.BytesIO(_fetch_bytes(ref_url, timeout=5))).convert("RGBA")
+                    # Soften neighbor labels/borders to 55% so neighbouring states/countries stay visible without clutter
+                    r_alpha = ref.split()[3].point(lambda p: int(p * 0.55))
+                    ref.putalpha(r_alpha)
+                    tile = Image.alpha_composite(tile, ref)
+                except Exception:
+                    pass
+            tile = tile.convert("RGB")
+            if tile.size != (TILE_SZ, TILE_SZ):
+                tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.BILINEAR)
+            return tx, ty, tile
+        except Exception:
+            return None
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         for res in ex.map(_load_tile, coords):
@@ -169,10 +191,9 @@ def _fetch_satellite_background(cx, cy, zoom, width, height):
                 tx, ty, tile = res
                 canvas.paste(tile, (int(round(tx * TILE_SZ - left_px)), int(round(ty * TILE_SZ - top_px))))
 
-    # Subtle cinematic grade on satellite terrain so highlighted territory stands out
-    canvas = ImageEnhance.Brightness(canvas).enhance(0.74)
-    canvas = ImageEnhance.Contrast(canvas).enhance(1.14)
-    canvas = ImageEnhance.Color(canvas).enhance(0.88)
+    canvas = ImageEnhance.Brightness(canvas).enhance(0.76)
+    canvas = ImageEnhance.Contrast(canvas).enhance(1.12)
+    canvas = ImageEnhance.Color(canvas).enhance(0.90)
     return canvas, center_px, center_py, n
 
 
@@ -187,7 +208,6 @@ def _fetch_flag(country_code):
 
 
 def _make_vibrant_gradient(width, height, side="left"):
-    """Rich opaque gradient for states/cities so they pop as 3D map stickers."""
     sw, sh = 128, 128
     grad = Image.new("RGB", (sw, sh))
     px = grad.load()
@@ -198,17 +218,153 @@ def _make_vibrant_gradient(width, height, side="left"):
     for y in range(sh):
         for x in range(sw):
             t = (x / (sw - 1) * 0.45) + (y / (sh - 1) * 0.55)
-            r = int(c1[0] + (c2[0] - c1[0]) * t)
-            g = int(c1[1] + (c2[1] - c1[1]) * t)
-            b = int(c1[2] + (c2[2] - c1[2]) * t)
-            px[x, y] = (r, g, b)
+            px[x, y] = (
+                int(c1[0] + (c2[0] - c1[0]) * t),
+                int(c1[1] + (c2[1] - c1[1]) * t),
+                int(c1[2] + (c2[2] - c1[2]) * t),
+            )
     return grad.resize((width, height), Image.Resampling.BILINEAR).convert("RGBA")
 
 
+def _draw_map_label_pill(base_rgba, cx, cy, text, accent_rgb=(250, 204, 21), font_size=34):
+    """Draw clean, normal-sized territory name label directly on the map."""
+    clean = str(text or "").strip().upper()
+    if not clean:
+        return
+    font = _get_map_font(font_size)
+    d = ImageDraw.Draw(base_rgba)
+    bb = d.textbbox((0, 0), clean, font=font)
+    tw = bb[2] - bb[0]
+    th = bb[3] - bb[1]
+    pad_x, pad_y = 20, 10
+    dot_r = 6
+    dot_gap = 12
+    total_w = tw + pad_x * 2 + dot_r * 2 + dot_gap
+    total_h = th + pad_y * 2
+
+    x0 = int(cx - total_w // 2)
+    y0 = int(cy - total_h // 2)
+    x1 = x0 + total_w
+    y1 = y0 + total_h
+
+    # Subtle dark translucent glass pill + thin border
+    d.rounded_rectangle([x0 + 2, y0 + 4, x1 + 2, y1 + 4], radius=total_h // 2, fill=(0, 0, 0, 140))
+    d.rounded_rectangle(
+        [x0, y0, x1, y1],
+        radius=total_h // 2,
+        fill=(10, 15, 28, 215),
+        outline=(255, 255, 255, 190),
+        width=2,
+    )
+    # Accent locator dot
+    dx = x0 + pad_x + dot_r
+    dy = (y0 + y1) // 2
+    d.ellipse([dx - dot_r, dy - dot_r, dx + dot_r, dy + dot_r], fill=(*accent_rgb, 255))
+    # Crisp normal-size map name
+    tx = dx + dot_r + dot_gap - bb[0]
+    ty = y0 + pad_y - bb[1]
+    d.text((tx, ty), clean, font=font, fill=(255, 255, 255, 255))
+
+
+def _paint_territory_on_canvas(base_rgba, base_rgb, info, place_name, side, center_px, center_py, n, width, height, label_size=34):
+    """Draw a 3D sticker territory + normal-sized map label onto base_rgba. Returns pixel bbox."""
+    if not info:
+        return None
+
+    polys = _filter_main_cluster(_extract_polygons(info.get("geojson")))
+    addr = info.get("address") or {}
+    cc = addr.get("country_code", "")
+    is_country = info.get("addresstype") == "country" or (
+        info.get("class") == "boundary"
+        and str(info.get("type")) == "administrative"
+        and int(info.get("place_rank") or 99) <= 4
+    )
+    accent = (14, 165, 233) if side == "right" else (250, 204, 21)
+
+    if not polys:
+        mx, my = _lonlat_to_mercator(float(info["lon"]), float(info["lat"]))
+        px = int((mx * n * TILE_SZ - center_px) + width / 2.0)
+        py = int((my * n * TILE_SZ - center_py) + height / 2.0)
+        pdraw = ImageDraw.Draw(base_rgba)
+        for r, a in [(70, 80), (42, 150), (16, 255)]:
+            pdraw.ellipse([px - r, py - r, px + r, py + r], outline=(255, 255, 255, a), width=4)
+        pdraw.ellipse([px - 12, py - 12, px + 12, py + 12], fill=(*accent, 255))
+        _draw_map_label_pill(base_rgba, px, py + 54, place_name, accent_rgb=accent, font_size=label_size)
+        return (px - 120, py - 120, px + 120, py + 120)
+
+    mask = Image.new("L", (width, height), 0)
+    mdraw = ImageDraw.Draw(mask)
+    px_polys = []
+    for ring in polys:
+        pts = []
+        for lon, lat in ring:
+            mx, my = _lonlat_to_mercator(lon, lat)
+            pts.append((
+                (mx * n * TILE_SZ - center_px) + width / 2.0,
+                (my * n * TILE_SZ - center_py) + height / 2.0,
+            ))
+        if len(pts) >= 3:
+            px_polys.append(pts)
+            mdraw.polygon(pts, fill=255)
+
+    bbox = mask.getbbox()
+    if not bbox:
+        return None
+
+    # 1. Deep 3D Drop Shadow
+    shadow_mask = Image.new("L", (width, height), 0)
+    shadow_mask.paste(mask, (10, 18))
+    shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(radius=18))
+    shadow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 255))
+    shadow_layer.putalpha(shadow_mask.point(lambda p: int(p * 0.80)))
+    base_rgba.alpha_composite(shadow_layer)
+
+    # 2. Solid Sticker Fill (Flag for country, Vibrant Gradient for state/city)
+    fill_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    bw, bh = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+    applied_flag = False
+    if is_country and cc:
+        flag = _fetch_flag(cc)
+        if flag:
+            f_fit = ImageOps.fit(flag.convert("RGB"), (bw, bh), Image.Resampling.LANCZOS).convert("RGBA")
+            fill_layer.paste(f_fit, (bbox[0], bbox[1]))
+            fill_layer.putalpha(mask.point(lambda p: int(p * 0.94)))
+            applied_flag = True
+
+    if not applied_flag:
+        grad = _make_vibrant_gradient(bw, bh, side=side)
+        terrain_crop = base_rgb.crop(bbox).convert("RGBA")
+        sticker = Image.blend(grad, terrain_crop, 0.16)
+        fill_layer.paste(sticker, (bbox[0], bbox[1]))
+        fill_layer.putalpha(mask.point(lambda p: int(p * 0.93)))
+
+    base_rgba.alpha_composite(fill_layer)
+
+    # 3. Soft White Aura + Crisp White Sticker Border
+    aura = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    adraw = ImageDraw.Draw(aura)
+    for pts in px_polys:
+        adraw.line(pts + [pts[0]], fill=(255, 255, 255, 145), width=10)
+    aura = aura.filter(ImageFilter.GaussianBlur(radius=6))
+    base_rgba.alpha_composite(aura)
+
+    odraw = ImageDraw.Draw(base_rgba)
+    for pts in px_polys:
+        odraw.line(pts + [pts[0]], fill=(255, 255, 255, 255), width=5)
+
+    # 4. Normal-sized territory name pinned neatly at the lower-center of the territory
+    lcx = (bbox[0] + bbox[2]) // 2
+    lcy = int(bbox[1] + bh * 0.52)
+    dyn_font = max(24, min(label_size, int(bw * 0.16)))
+    _draw_map_label_pill(base_rgba, lcx, lcy, place_name, accent_rgb=accent, font_size=dyn_font)
+    return bbox
+
+
 def build_flag_map_canvas(place_name, width=1080, height=1920, side="left"):
+    """Single-place 3D satellite sticker canvas with normal-sized map label."""
     slug = _slug(place_name)
     side_tag = "right" if side == "right" else "left"
-    cache_path = os.path.join(MAP_CACHE_DIR, f"{slug}_{side_tag}_sat3d_{width}x{height}.png")
+    cache_path = os.path.join(MAP_CACHE_DIR, f"{slug}_{side_tag}_{RIG_VERSION}_{width}x{height}.png")
     if os.path.exists(cache_path) and os.path.getsize(cache_path) > 5000:
         try:
             return Image.open(cache_path).convert("RGB")
@@ -224,100 +380,23 @@ def build_flag_map_canvas(place_name, width=1080, height=1920, side="left"):
         return _render_dark_grid(width, height)
 
     polys = _filter_main_cluster(_extract_polygons(info.get("geojson")))
-    addr = info.get("address") or {}
-    cc = addr.get("country_code", "")
-    is_country = info.get("addresstype") == "country" or (
-        info.get("class") == "boundary"
-        and str(info.get("type")) == "administrative"
-        and int(info.get("place_rank") or 99) <= 4
-    )
-
     if polys:
-        merc_polys = [[_lonlat_to_mercator(lon, lat) for lon, lat in ring] for ring in polys]
-        all_x = [pt[0] for ring in merc_polys for pt in ring]
-        all_y = [pt[1] for ring in merc_polys for pt in ring]
-        min_x, max_x = min(all_x), max(all_x)
-        min_y, max_y = min(all_y), max(all_y)
-        cx, cy = (min_x + max_x) / 2.0, (min_y + max_y) / 2.0
-        span_x = max(1e-6, max_x - min_x)
-        span_y = max(1e-6, max_y - min_y)
-        # Fit polygon into ~70% width & ~46% height so rich satellite terrain frames it during zoom/pan
-        zx = math.log2((width * 0.70) / (span_x * TILE_SZ))
-        zy = math.log2((height * 0.46) / (span_y * TILE_SZ))
+        merc = [[_lonlat_to_mercator(lon, lat) for lon, lat in r] for r in polys]
+        xs = [p[0] for r in merc for p in r]
+        ys = [p[1] for r in merc for p in r]
+        cx, cy = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
+        span_x = max(1e-6, max(xs) - min(xs))
+        span_y = max(1e-6, max(ys) - min(ys))
+        zx = math.log2((width * 0.68) / (span_x * TILE_SZ))
+        zy = math.log2((height * 0.44) / (span_y * TILE_SZ))
         zoom = max(2, min(14, int(math.floor(min(zx, zy)))))
     else:
         cx, cy = _lonlat_to_mercator(float(info["lon"]), float(info["lat"]))
         zoom = 11
-        merc_polys = []
 
-    base, center_px, center_py, n = _fetch_satellite_background(cx, cy, zoom, width, height)
+    base, center_px, center_py, n = _fetch_satellite_canvas(cx, cy, zoom, width, height, include_borders=True)
     base_rgba = _apply_cinematic_vignette(base.convert("RGBA"))
-
-    if merc_polys:
-        mask = Image.new("L", (width, height), 0)
-        mdraw = ImageDraw.Draw(mask)
-        px_polys = []
-        for ring in merc_polys:
-            pts = [
-                (
-                    (mx * n * TILE_SZ - center_px) + width / 2.0,
-                    (my * n * TILE_SZ - center_py) + height / 2.0,
-                )
-                for mx, my in ring
-            ]
-            if len(pts) >= 3:
-                px_polys.append(pts)
-                mdraw.polygon(pts, fill=255)
-
-        # 1. Deep 3D Drop Shadow beneath the territory sticker
-        shadow_mask = Image.new("L", (width, height), 0)
-        shadow_mask.paste(mask, (12, 22))
-        shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(radius=22))
-        shadow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 255))
-        shadow_layer.putalpha(shadow_mask.point(lambda p: int(p * 0.85)))
-        base_rgba = Image.alpha_composite(base_rgba, shadow_layer)
-
-        # 2. Solid Vibrant Sticker Fill (100% crisp Flag for countries, Rich Gradient for states/cities)
-        fill_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        bbox = mask.getbbox()
-        applied_flag = False
-        if is_country and cc and bbox:
-            flag = _fetch_flag(cc)
-            if flag:
-                bw, bh = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
-                f_fit = ImageOps.fit(flag.convert("RGB"), (bw, bh), Image.Resampling.LANCZOS).convert("RGBA")
-                fill_layer.paste(f_fit, (bbox[0], bbox[1]))
-                fill_layer.putalpha(mask.point(lambda p: int(p * 0.96)))
-                applied_flag = True
-
-        if not applied_flag and bbox:
-            bw, bh = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
-            grad = _make_vibrant_gradient(bw, bh, side=side_tag)
-            # Blend subtle 12% terrain texture into the solid sticker so it feels grounded yet vibrant
-            terrain_crop = base.crop(bbox).convert("RGBA")
-            sticker = Image.blend(grad, terrain_crop, 0.14)
-            fill_layer.paste(sticker, (bbox[0], bbox[1]))
-            fill_layer.putalpha(mask.point(lambda p: int(p * 0.95)))
-
-        base_rgba = Image.alpha_composite(base_rgba, fill_layer)
-
-        # 3. Soft Outer White Aura + Crisp White 3D Sticker Border
-        aura = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-        adraw = ImageDraw.Draw(aura)
-        for pts in px_polys:
-            adraw.line(pts + [pts[0]], fill=(255, 255, 255, 160), width=12)
-        aura = aura.filter(ImageFilter.GaussianBlur(radius=7))
-        base_rgba = Image.alpha_composite(base_rgba, aura)
-
-        odraw = ImageDraw.Draw(base_rgba)
-        for pts in px_polys:
-            odraw.line(pts + [pts[0]], fill=(255, 255, 255, 255), width=6)
-    else:
-        pdraw = ImageDraw.Draw(base_rgba)
-        cx_i, cy_i = width // 2, height // 2
-        for r, a in [(140, 70), (90, 130), (48, 220)]:
-            pdraw.ellipse([cx_i - r, cy_i - r, cx_i + r, cy_i + r], outline=(255, 255, 255, a), width=6)
-        pdraw.ellipse([cx_i - 18, cy_i - 18, cx_i + 18, cy_i + 18], fill=(250, 204, 21, 255))
+    _paint_territory_on_canvas(base_rgba, base, info, place_name, side_tag, center_px, center_py, n, width, height, label_size=36)
 
     final_rgb = base_rgba.convert("RGB")
     try:
@@ -325,3 +404,118 @@ def build_flag_map_canvas(place_name, width=1080, height=1920, side="left"):
     except Exception:
         pass
     return final_rgb
+
+
+def _make_cam_box(bbox, canvas_w, canvas_h, target_w=1080, target_h=1920, fill_ratio=0.58):
+    """Compute a 9:16 camera crop box (cx, cy, crop_w, crop_h) focused on bbox inside master canvas."""
+    aspect = target_w / float(target_h)
+    bw = max(80, bbox[2] - bbox[0])
+    bh = max(80, bbox[3] - bbox[1])
+    cx = (bbox[0] + bbox[2]) / 2.0
+    cy = (bbox[1] + bbox[3]) / 2.0
+
+    crop_w = max(bw / fill_ratio, (bh / (fill_ratio * 0.78)) * aspect)
+    # Clamp crop_w so it never exceeds master canvas bounds
+    max_w = min(canvas_w * 0.96, canvas_h * 0.96 * aspect)
+    min_w = min(460.0, max_w)
+    crop_w = max(min_w, min(max_w, crop_w))
+    crop_h = crop_w / aspect
+
+    cx = max(crop_w / 2.0, min(canvas_w - crop_w / 2.0, cx))
+    cy = max(crop_h / 2.0, min(canvas_h - crop_h / 2.0, cy))
+    return {"cx": cx, "cy": cy, "w": crop_w, "h": crop_h}
+
+
+def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920):
+    """
+    Build ONE shared regional/world satellite master canvas containing BOTH places
+    + neighbouring states/countries so the camera can truly fly across the map!
+    """
+    slug = f"rig_{_slug(left_name)}_vs_{_slug(right_name)}_{RIG_VERSION}"
+    img_cache = os.path.join(MAP_CACHE_DIR, f"{slug}.png")
+    meta_cache = os.path.join(MAP_CACHE_DIR, f"{slug}.json")
+
+    if os.path.exists(img_cache) and os.path.exists(meta_cache):
+        try:
+            master = Image.open(img_cache).convert("RGB")
+            with open(meta_cache, "r", encoding="utf-8") as f:
+                meta = json.load(f)
+            return {"master": master, "cams": meta["cams"], "ok": True}
+        except Exception:
+            pass
+
+    try:
+        left_info = _query_nominatim(left_name)
+    except Exception:
+        left_info = None
+    try:
+        right_info = _query_nominatim(right_name)
+    except Exception:
+        right_info = None
+
+    if not left_info or not right_info:
+        return {"master": None, "cams": None, "ok": False}
+
+    def _merc_bounds(info):
+        polys = _filter_main_cluster(_extract_polygons(info.get("geojson")))
+        if polys:
+            pts = [_lonlat_to_mercator(lon, lat) for r in polys for lon, lat in r]
+            xs = [p[0] for p in pts]
+            ys = [p[1] for p in pts]
+            return min(xs), max(xs), min(ys), max(ys)
+        mx, my = _lonlat_to_mercator(float(info["lon"]), float(info["lat"]))
+        return mx - 0.002, mx + 0.002, my - 0.002, my + 0.002
+
+    lx0, lx1, ly0, ly1 = _merc_bounds(left_info)
+    rx0, rx1, ry0, ry1 = _merc_bounds(right_info)
+
+    min_x = min(lx0, rx0)
+    max_x = max(lx1, rx1)
+    min_y = min(ly0, ry0)
+    max_y = max(ly1, ry1)
+
+    cx = (min_x + max_x) / 2.0
+    cy = (min_y + max_y) / 2.0
+    span_x = max(1e-5, max_x - min_x)
+    span_y = max(1e-5, max_y - min_y)
+
+    # Master canvas size: large enough for smooth fly-over & sharp close-ups on mobile
+    mw, mh = 2200, 2400
+    zx = math.log2((mw * 0.68) / (span_x * TILE_SZ))
+    zy = math.log2((mh * 0.64) / (span_y * TILE_SZ))
+    zoom = max(2, min(12, int(math.floor(min(zx, zy)))))
+
+    base, center_px, center_py, n = _fetch_satellite_canvas(cx, cy, zoom, mw, mh, include_borders=True)
+    base_rgba = base.convert("RGBA")
+
+    l_bbox = _paint_territory_on_canvas(base_rgba, base, left_info, left_name, "left", center_px, center_py, n, mw, mh, label_size=34)
+    r_bbox = _paint_territory_on_canvas(base_rgba, base, right_info, right_name, "right", center_px, center_py, n, mw, mh, label_size=34)
+
+    if not l_bbox or not r_bbox:
+        return {"master": None, "cams": None, "ok": False}
+
+    # Subtle edge vignette on master canvas
+    base_rgba = _apply_cinematic_vignette(base_rgba, strength=95)
+    master_rgb = base_rgba.convert("RGB")
+
+    both_bbox = (
+        min(l_bbox[0], r_bbox[0]),
+        min(l_bbox[1], r_bbox[1]),
+        max(l_bbox[2], r_bbox[2]),
+        max(l_bbox[3], r_bbox[3]),
+    )
+
+    cams = {
+        "left": _make_cam_box(l_bbox, mw, mh, target_w, target_h, fill_ratio=0.58),
+        "right": _make_cam_box(r_bbox, mw, mh, target_w, target_h, fill_ratio=0.58),
+        "wide": _make_cam_box(both_bbox, mw, mh, target_w, target_h, fill_ratio=0.80),
+    }
+
+    try:
+        master_rgb.save(img_cache, "PNG")
+        with open(meta_cache, "w", encoding="utf-8") as f:
+            json.dump({"cams": cams}, f)
+    except Exception:
+        pass
+
+    return {"master": master_rgb, "cams": cams, "ok": True}

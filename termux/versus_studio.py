@@ -1,3 +1,4 @@
+import io
 import os
 import re
 import json
@@ -7,6 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import sys
+import urllib.parse
+import urllib.request
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -18,13 +21,14 @@ try:
 except Exception:
     VERSUS_THEMES = {"geo_map": {"accent": (250, 204, 21)}}
 
-from versus_map_helper import build_flag_map_canvas
+from versus_map_helper import build_flag_map_canvas, build_versus_map_rig
 
 W, H = 1080, 1920
 FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
 os.makedirs(WORK_DIR, exist_ok=True)
 
+HEADERS = {"User-Agent": "TechWadhVersusStudio/4.0 (contact: local-render)"}
 _FONT_CACHE = {}
 
 
@@ -68,24 +72,142 @@ def ease_in_out(x):
     return 3.0 * x * x - 2.0 * x * x * x
 
 
-def auto_fetch_image(query, out_path):
-    """Auto-fetch image using project's existing termux/imgsearch.py if available."""
-    if os.path.exists(out_path) and os.path.getsize(out_path) > 1000:
-        return out_path
-    imgsearch_py = os.path.join(BASE_DIR, "imgsearch.py")
-    if not os.path.exists(imgsearch_py) or not query:
+# ---------------------------------------------------------------------------
+# Guaranteed Element / Cutout Fetcher (imgsearch.py + Wikipedia/Wikimedia API)
+# ---------------------------------------------------------------------------
+
+def _fetch_wikimedia_image(query, out_path):
+    """Reliable free image fetcher via Wikipedia REST / MediaWiki API (no API key)."""
+    clean_q = re.sub(r"\b(transparent|png|cutout|vector|icon)\b", "", str(query or ""), flags=re.IGNORECASE).strip()
+    if not clean_q:
         return None
     try:
-        for cmd in [
-            [sys.executable, imgsearch_py, query, out_path],
-            [sys.executable, imgsearch_py, "--query", query, "--out", out_path],
-        ]:
-            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=25)
-            if res.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 1000:
+        enc = urllib.parse.quote(clean_q)
+        url = (
+            "https://en.wikipedia.org/w/api.php?action=query&format=json"
+            f"&generator=search&gsrsearch={enc}&gsrlimit=4"
+            "&prop=pageimages&piprop=thumbnail&pithumbsize=720"
+        )
+        req = urllib.request.Request(url, headers=HEADERS)
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        pages = (data.get("query") or {}).get("pages") or {}
+        # Prefer pages sorted by search index
+        sorted_pages = sorted(pages.values(), key=lambda p: p.get("index", 99))
+        for p in sorted_pages:
+            thumb = (p.get("thumbnail") or {}).get("source")
+            if not thumb:
+                continue
+            low_u = thumb.lower()
+            if any(bad in low_u for bad in ["flag_of_", "locator_map", "map_of_", ".svg"]):
+                continue
+            ireq = urllib.request.Request(thumb, headers=HEADERS)
+            with urllib.request.urlopen(ireq, timeout=10) as ir:
+                raw = ir.read()
+            if len(raw) > 2500:
+                img = Image.open(io.BytesIO(raw)).convert("RGBA")
+                img.save(out_path, "PNG")
                 return out_path
     except Exception:
         pass
     return None
+
+
+def auto_fetch_image(query, out_path):
+    """Auto-fetch subject image using imgsearch.py first, then Wikipedia/Wikimedia fallback."""
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 2000:
+        return out_path
+    imgsearch_py = os.path.join(BASE_DIR, "imgsearch.py")
+    if os.path.exists(imgsearch_py) and query:
+        try:
+            for cmd in [
+                [sys.executable, imgsearch_py, query, out_path],
+                [sys.executable, imgsearch_py, "--query", query, "--out", out_path],
+            ]:
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+                if res.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 2000:
+                    return out_path
+        except Exception:
+            pass
+    return _fetch_wikimedia_image(query, out_path)
+
+
+def _is_transparent_cutout(img_rgba):
+    alpha = img_rgba.split()[3]
+    hist = alpha.histogram()
+    total = img_rgba.width * img_rgba.height
+    if total <= 0:
+        return False
+    transparent_px = sum(hist[:200])
+    return (transparent_px / float(total)) > 0.08
+
+
+def load_premium_element(path, side="left", target_size=(540, 460)):
+    """
+    Prepare the subject visual in full premium design:
+      - Transparent PNG cutout -> floating 3D cutout with soft drop shadow.
+      - Standard photo -> sleek rounded glass-framed floating card with accent rim + 3D shadow.
+    """
+    if not path or not os.path.exists(path):
+        return None
+    try:
+        img = Image.open(path).convert("RGBA")
+        accent = (56, 189, 248) if side == "right" else (250, 204, 21)
+
+        if _is_transparent_cutout(img):
+            img = ImageOps.contain(img, (600, 520), Image.Resampling.LANCZOS)
+            pad = 36
+            canvas = Image.new("RGBA", (img.width + pad * 2, img.height + pad * 2), (0, 0, 0, 0))
+            sh_mask = img.split()[3].filter(ImageFilter.GaussianBlur(radius=14))
+            sh_img = Image.new("RGBA", img.size, (0, 0, 0, 175))
+            canvas.paste(sh_img, (pad, pad + 18), sh_mask)
+            canvas.paste(img, (pad, pad), img)
+            return canvas
+
+        # Premium floating editorial card for non-transparent photos
+        cw, ch = target_size
+        photo = ImageOps.fit(img.convert("RGB"), (cw, ch), Image.Resampling.LANCZOS).convert("RGBA")
+
+        radius = 28
+        mask = Image.new("L", (cw, ch), 0)
+        ImageDraw.Draw(mask).rounded_rectangle([0, 0, cw, ch], radius=radius, fill=255)
+        photo.putalpha(mask)
+
+        pad = 42
+        canvas = Image.new("RGBA", (cw + pad * 2, ch + pad * 2), (0, 0, 0, 0))
+
+        # Deep 3D drop shadow
+        sh = Image.new("L", (cw + pad * 2, ch + pad * 2), 0)
+        ImageDraw.Draw(sh).rounded_rectangle(
+            [pad, pad + 18, pad + cw, pad + ch + 18], radius=radius, fill=210
+        )
+        sh = sh.filter(ImageFilter.GaussianBlur(radius=20))
+        sh_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 255))
+        sh_layer.putalpha(sh)
+        canvas.alpha_composite(sh_layer)
+
+        # Subtle outer accent glow ring
+        glow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
+        ImageDraw.Draw(glow).rounded_rectangle(
+            [pad - 3, pad - 3, pad + cw + 3, pad + ch + 3],
+            radius=radius + 3,
+            outline=(*accent, 190),
+            width=6,
+        )
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=6))
+        canvas.alpha_composite(glow)
+
+        # Paste rounded photo + crisp white inner rim
+        canvas.paste(photo, (pad, pad), photo)
+        ImageDraw.Draw(canvas).rounded_rectangle(
+            [pad, pad, pad + cw, pad + ch],
+            radius=radius,
+            outline=(255, 255, 255, 240),
+            width=5,
+        )
+        return canvas
+    except Exception:
+        return None
 
 
 def auto_generate_tts(text, out_audio):
@@ -115,7 +237,7 @@ def auto_generate_tts(text, out_audio):
     return None
 
 
-def get_audio_duration(audio_path, default_dur=2.5):
+def get_audio_duration(audio_path, default_dur=2.6):
     if not audio_path or not os.path.exists(audio_path):
         return default_dur
     try:
@@ -131,30 +253,13 @@ def get_audio_duration(audio_path, default_dur=2.5):
             text=True,
             timeout=10,
         )
-        return max(1.8, float(res.stdout.strip()) + 0.18)
+        return max(1.9, float(res.stdout.strip()) + 0.16)
     except Exception:
         return default_dur
 
 
-def load_cutout(path, target_size=(740, 740)):
-    if not path or not os.path.exists(path):
-        return None
-    try:
-        img = Image.open(path).convert("RGBA")
-        img = ImageOps.contain(img, target_size, Image.Resampling.LANCZOS)
-        pad = 36
-        canvas = Image.new("RGBA", (img.width + pad * 2, img.height + pad * 2), (0, 0, 0, 0))
-        shadow_mask = img.split()[3].filter(ImageFilter.GaussianBlur(radius=12))
-        shadow_img = Image.new("RGBA", img.size, (0, 0, 0, 165))
-        canvas.paste(shadow_img, (pad, pad + 16), shadow_mask)
-        canvas.paste(img, (pad, pad), img)
-        return canvas
-    except Exception:
-        return None
-
-
 # ---------------------------------------------------------------------------
-# Smart Side Matching & Plan.json -> Viral Beat Conversion
+# Smart Side Matching & Plan.json -> Beats
 # ---------------------------------------------------------------------------
 
 KNOWN_ALIASES = {
@@ -248,12 +353,10 @@ def _convert_plan_scenes_to_beats(data, side_labels):
         items = mot.get("items") or []
         steps = mot.get("steps") or []
 
-        # Skip pure generic intro/outro hero cards when we have real scenes
         is_edge_hero = (idx == 0 or idx == len(scenes) - 1) and layout == "hero" and not items and not steps
         if is_edge_hero:
             continue
 
-        # Case 1: Scene has items (>= 2)
         if len(items) >= 2:
             i0_val = str(items[0].get("value") or items[0].get("label") or "").strip()
             i0_lbl = str(items[0].get("label") or "").strip()
@@ -264,7 +367,6 @@ def _convert_plan_scenes_to_beats(data, side_labels):
             s1 = _match_side(f"{i1_lbl} {i1_val}", left_aliases, right_aliases)
             scene_side = _match_side(f"{caption} {headline} {label}", left_aliases, right_aliases)
 
-            # Subcase 1A: True Left vs Right comparison (opposite sides, or explicit comparison without single-side lock)
             if (s0 and s1 and s0 != s1) or (layout == "comparison" and not (s0 and s0 == s1) and not scene_side):
                 if s0 == "right" and s1 == "left":
                     left_val, right_val = i1_val, i0_val
@@ -274,35 +376,33 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 raw_beats.append({
                     "side": "left",
                     "title": left_val,
-                    "kicker": caption if len(caption.split()) <= 2 else "",
+                    "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": vo,
-                    "image_query": f"{side_labels[0]} {left_val} transparent PNG",
-                    "duration": 2.5,
+                    "image_query": f"{left_val} {side_labels[0]}",
+                    "duration": 2.6,
                 })
                 raw_beats.append({
                     "side": "right",
                     "title": right_val,
-                    "kicker": "",
+                    "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": "",
-                    "image_query": f"{side_labels[1]} {right_val} transparent PNG",
-                    "duration": 2.5,
+                    "image_query": f"{right_val} {side_labels[1]}",
+                    "duration": 2.6,
                 })
                 continue
 
-            # Subcase 1B: Single-side metric scene (e.g., UP: 19.98 Cr + 1st Rank, or Maharashtra: ~12.87 Cr + 3rd)
             resolved_side = scene_side or s0 or s1 or ("left" if len(raw_beats) % 2 == 0 else "right")
-            kicker_txt = f"{i1_val} {i1_lbl}".strip() if len(f"{i1_val} {i1_lbl}".split()) <= 2 else i1_val
+            kicker_txt = f"{i1_val} {i1_lbl}".strip() if len(f"{i1_val} {i1_lbl}".split()) <= 3 else i1_val
             raw_beats.append({
                 "side": resolved_side,
                 "title": i0_val,
                 "kicker": kicker_txt,
                 "vo": vo,
-                "image_query": f"{side_labels[0 if resolved_side == 'left' else 1]} {caption} transparent PNG",
+                "image_query": f"{side_labels[0 if resolved_side == 'left' else 1]} {caption}",
                 "duration": 2.6,
             })
             continue
 
-        # Case 2: Steps containing "Side: Value" (e.g., ["India: TCS", "USA: Apple"])
         colon_steps = [st for st in steps if ":" in str(st)]
         if len(colon_steps) >= 2:
             matched_steps = []
@@ -316,22 +416,21 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 raw_beats.append({
                     "side": s_a,
                     "title": matched_steps[0][1],
-                    "kicker": caption if len(caption.split()) <= 2 else "",
+                    "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": vo,
-                    "image_query": f"{side_labels[0 if s_a == 'left' else 1]} {matched_steps[0][1]} transparent PNG",
-                    "duration": 2.5,
+                    "image_query": f"{matched_steps[0][1]} {side_labels[0 if s_a == 'left' else 1]}",
+                    "duration": 2.6,
                 })
                 raw_beats.append({
                     "side": s_b,
                     "title": matched_steps[1][1],
-                    "kicker": "",
+                    "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": "",
-                    "image_query": f"{side_labels[0 if s_b == 'left' else 1]} {matched_steps[1][1]} transparent PNG",
-                    "duration": 2.5,
+                    "image_query": f"{matched_steps[1][1]} {side_labels[0 if s_b == 'left' else 1]}",
+                    "duration": 2.6,
                 })
                 continue
 
-        # Case 3: General single beat fallback
         resolved_side = _match_side(f"{caption} {headline} {label}", left_aliases, right_aliases)
         if not resolved_side:
             resolved_side = "left" if len(raw_beats) % 2 == 0 else "right"
@@ -340,42 +439,34 @@ def _convert_plan_scenes_to_beats(data, side_labels):
             "title": caption or headline or label,
             "kicker": "",
             "vo": vo,
-            "image_query": f"{side_labels[0 if resolved_side == 'left' else 1]} {caption} transparent PNG",
-            "duration": 2.5,
+            "image_query": f"{caption} {side_labels[0 if resolved_side == 'left' else 1]}",
+            "duration": 2.6,
         })
 
-    # If filtering dropped too much, fall back to keeping all scenes
     if len(raw_beats) < 2:
-        raw_beats = []
-        for idx, sc in enumerate(scenes):
-            raw_beats.append({
-                "side": "left" if idx % 2 == 0 else "right",
+        raw_beats = [
+            {
+                "side": "left" if i % 2 == 0 else "right",
                 "title": str(sc.get("caption_en") or "").strip(),
                 "kicker": "",
                 "vo": str(sc.get("line") or "").strip(),
-                "image_query": f"{sc.get('caption_en', '')} transparent PNG",
-                "duration": 2.5,
-            })
+                "image_query": f"{sc.get('caption_en', '')}",
+                "duration": 2.6,
+            }
+            for i, sc in enumerate(scenes)
+        ]
 
-    # Assign varied viral typography styles & dynamic anchor positions
-    style_cycle = ["brush", "outline", "split", "brush", "outline"]
-    pos_cycle = ["bottom", "top", "split", "bottom", "top"]
+    style_cycle = ["brush", "outline", "brush", "outline"]
     for i, b in enumerate(raw_beats):
-        if b.get("kicker"):
-            b["style"] = "split"
-            b["pos"] = "split"
-        else:
-            b["style"] = style_cycle[i % len(style_cycle)]
-            b["pos"] = pos_cycle[i % len(pos_cycle)]
+        b.setdefault("style", style_cycle[i % len(style_cycle)])
     return raw_beats
 
 
 # ---------------------------------------------------------------------------
-# Auto-Fit Wrapping & Viral Kinetic Typography Pre-Rendering
+# Refined Smaller Typography (Clean, Normal-Size Map Pill + Compact Caption)
 # ---------------------------------------------------------------------------
 
-def _fit_wrapped_text(text, max_width=900, max_lines=2, start_size=88, min_size=44):
-    """Auto-wrap into <= max_lines and auto-shrink font so text NEVER clips edges."""
+def _fit_wrapped_text(text, max_width=860, max_lines=2, start_size=56, min_size=34):
     clean = re.sub(r"\s+", " ", str(text or "").strip()).upper()
     if not clean:
         return [], get_font(start_size)
@@ -383,14 +474,13 @@ def _fit_wrapped_text(text, max_width=900, max_lines=2, start_size=88, min_size=
     tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
 
     def _measure(s, font):
-        bb = tmp.textbbox((0, 0), s, font=font, stroke_width=6)
+        bb = tmp.textbbox((0, 0), s, font=font, stroke_width=5)
         return bb[2] - bb[0]
 
     def _wrap_for_font(font):
         words = clean.split(" ")
         if _measure(clean, font) <= max_width or len(words) == 1:
             return [clean]
-        # Try balanced 2-line split minimizing max line width
         if max_lines >= 2:
             best = None
             best_w = 10 ** 9
@@ -405,7 +495,7 @@ def _fit_wrapped_text(text, max_width=900, max_lines=2, start_size=88, min_size=
                 return best
         return [clean]
 
-    for sz in range(start_size, min_size - 1, -4):
+    for sz in range(start_size, min_size - 1, -3):
         font = get_font(sz)
         lines = _wrap_for_font(font)
         if all(_measure(ln, font) <= max_width for ln in lines):
@@ -415,9 +505,54 @@ def _fit_wrapped_text(text, max_width=900, max_lines=2, start_size=88, min_size=
     return _wrap_for_font(font), font
 
 
-def _build_torn_brush_overlay(text, seed=1, start_size=82, max_width=880):
-    """Pre-render jagged torn-edge yellow highlighter tape + heavy dark text + comic sparks."""
-    lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=42)
+def _build_top_place_pill(place_name, side="left"):
+    """Normal-sized clean territory header pill so the current map is always clearly named."""
+    clean = str(place_name or "").strip().upper()
+    if not clean:
+        return None
+    font = get_font(34)
+    accent = (56, 189, 248) if side == "right" else (250, 204, 21)
+    tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+    bb = tmp.textbbox((0, 0), clean, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    pad_x, pad_y = 26, 14
+    dot_r = 7
+    dot_gap = 14
+    w = tw + pad_x * 2 + dot_r * 2 + dot_gap
+    h = th + pad_y * 2
+    canvas = Image.new("RGBA", (w + 12, h + 16), (0, 0, 0, 0))
+    d = ImageDraw.Draw(canvas)
+    d.rounded_rectangle([6, 10, 6 + w, 10 + h], radius=h // 2, fill=(0, 0, 0, 140))
+    d.rounded_rectangle([4, 4, 4 + w, 4 + h], radius=h // 2, fill=(10, 16, 30, 225), outline=(*accent, 235), width=3)
+    dx = 4 + pad_x + dot_r
+    dy = 4 + h // 2
+    d.ellipse([dx - dot_r, dy - dot_r, dx + dot_r, dy + dot_r], fill=(*accent, 255))
+    d.text((dx + dot_r + dot_gap - bb[0], 4 + pad_y - bb[1]), clean, font=font, fill=(255, 255, 255, 255))
+    return canvas
+
+
+def _build_kicker_pill(text, side="left"):
+    """Compact category kicker pill above the bottom caption."""
+    clean = str(text or "").strip().upper()
+    if not clean:
+        return None
+    font = get_font(28)
+    accent = (56, 189, 248) if side == "right" else (250, 204, 21)
+    tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+    bb = tmp.textbbox((0, 0), clean, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    pad_x, pad_y = 22, 10
+    w, h = tw + pad_x * 2, th + pad_y * 2
+    canvas = Image.new("RGBA", (w + 8, h + 10), (0, 0, 0, 0))
+    d = ImageDraw.Draw(canvas)
+    d.rounded_rectangle([4, 4, 4 + w, 4 + h], radius=h // 2, fill=(12, 18, 32, 215), outline=(*accent, 210), width=2)
+    d.text((4 + pad_x - bb[0], 4 + pad_y - bb[1]), clean, font=font, fill=(*accent, 255))
+    return canvas
+
+
+def _build_torn_brush_overlay(text, seed=1, start_size=54, max_width=840):
+    """Compact, refined torn-edge yellow highlighter tape + dark text + subtle white sparks."""
+    lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=34)
     if not lines:
         return None, None
 
@@ -425,22 +560,19 @@ def _build_torn_brush_overlay(text, seed=1, start_size=82, max_width=880):
     line_metrics = []
     max_lw = 0
     total_lh = 0
-    line_gap = 12
+    line_gap = 10
     for ln in lines:
         bb = tmp.textbbox((0, 0), ln, font=font)
-        lw = bb[2] - bb[0]
-        lh = bb[3] - bb[1]
+        lw, lh = bb[2] - bb[0], bb[3] - bb[1]
         line_metrics.append((ln, lw, lh, bb[0], bb[1]))
         max_lw = max(max_lw, lw)
         total_lh += lh
     total_lh += line_gap * max(0, len(lines) - 1)
 
-    pad_x, pad_y = 48, 28
-    extra_margin = 36
-    bw = max_lw + pad_x * 2
-    bh = total_lh + pad_y * 2
-    cw = bw + extra_margin * 2
-    ch = bh + extra_margin * 2
+    pad_x, pad_y = 36, 20
+    extra_margin = 30
+    bw, bh = max_lw + pad_x * 2, total_lh + pad_y * 2
+    cw, ch = bw + extra_margin * 2, bh + extra_margin * 2
 
     canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     d = ImageDraw.Draw(canvas)
@@ -449,155 +581,150 @@ def _build_torn_brush_overlay(text, seed=1, start_size=82, max_width=880):
     x0, y0 = extra_margin, extra_margin
     x1, y1 = x0 + bw, y0 + bh
 
-    # Build torn highlighter brush polygon (subtle wavy top/bottom + jagged torn left/right ends)
     pts = []
-    # Top edge
-    steps_x = max(8, bw // 45)
+    steps_x = max(8, bw // 42)
     for i in range(steps_x + 1):
-        t = i / steps_x
-        px = x0 + bw * t
-        py = y0 + rng.uniform(-4.5, 4.5)
-        pts.append((px, py))
-    # Jagged right end
-    steps_y = 6
-    for i in range(1, steps_y):
-        t = i / steps_y
-        jag = rng.uniform(-16, 12) if i % 2 == 1 else rng.uniform(2, 16)
-        pts.append((x1 + jag, y0 + bh * t))
-    # Bottom edge
+        pts.append((x0 + bw * (i / steps_x), y0 + rng.uniform(-3.5, 3.5)))
+    for i in range(1, 6):
+        jag = rng.uniform(-12, 8) if i % 2 == 1 else rng.uniform(2, 12)
+        pts.append((x1 + jag, y0 + bh * (i / 6.0)))
     for i in range(steps_x, -1, -1):
-        t = i / steps_x
-        px = x0 + bw * t
-        py = y1 + rng.uniform(-4.5, 4.5)
-        pts.append((px, py))
-    # Jagged left end
-    for i in range(steps_y - 1, 0, -1):
-        t = i / steps_y
-        jag = rng.uniform(-16, -2) if i % 2 == 1 else rng.uniform(-8, 12)
-        pts.append((x0 + jag, y0 + bh * t))
+        pts.append((x0 + bw * (i / steps_x), y1 + rng.uniform(-3.5, 3.5)))
+    for i in range(5, 0, -1):
+        jag = rng.uniform(-12, -2) if i % 2 == 1 else rng.uniform(-6, 10)
+        pts.append((x0 + jag, y0 + bh * (i / 6.0)))
 
-    # Drop shadow under brush tape
-    shadow_pts = [(px + 6, py + 10) for px, py in pts]
-    d.polygon(shadow_pts, fill=(0, 0, 0, 145))
-    # Vibrant highlighter yellow fill
-    d.polygon(pts, fill=(250, 204, 21, 252))
+    d.polygon([(px + 5, py + 8) for px, py in pts], fill=(0, 0, 0, 145))
+    d.polygon(pts, fill=(250, 204, 21, 250))
 
-    # Draw heavy dark text centered inside the tape
     cur_y = y0 + pad_y
     for ln, lw, lh, ox, oy in line_metrics:
-        tx = x0 + (bw - lw) // 2 - ox
-        ty = cur_y - oy
-        d.text((tx, ty), ln, font=font, fill=(12, 18, 32, 255))
+        d.text((x0 + (bw - lw) // 2 - ox, cur_y - oy), ln, font=font, fill=(12, 18, 32, 255))
         cur_y += lh + line_gap
 
-    # Build white comic spark rays (\ | /) at top-right corner
     sparks = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
     sd = ImageDraw.Draw(sparks)
-    sx, sy = x1 + 4, y0 + 2
-    spark_rays = [
-        ((sx - 18, sy - 10), (sx - 28, sy - 30)),
-        ((sx + 2, sy - 14), (sx + 10, sy - 36)),
-        ((sx + 14, sy + 2), (sx + 34, sy - 12)),
-    ]
-    for p1, p2 in spark_rays:
-        sd.line([p1, p2], fill=(0, 0, 0, 140), width=9)
-        sd.line([p1, p2], fill=(255, 255, 255, 255), width=5)
+    sx, sy = x1 + 2, y0 + 2
+    for p1, p2 in [
+        ((sx - 14, sy - 8), (sx - 22, sy - 24)),
+        ((sx + 2, sy - 10), (sx + 8, sy - 28)),
+        ((sx + 10, sy + 2), (sx + 26, sy - 10)),
+    ]:
+        sd.line([p1, p2], fill=(0, 0, 0, 140), width=7)
+        sd.line([p1, p2], fill=(255, 255, 255, 255), width=4)
 
     return canvas, sparks
 
 
-def _build_outlined_text_overlay(text, start_size=92, max_width=920):
-    """Pre-render heavy white uppercase text with thick black outline + drop shadow."""
-    lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=46)
+def _build_outlined_text_overlay(text, start_size=60, max_width=860):
+    """Refined smaller bold white caption with clean dark outline + shadow."""
+    lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=36)
     if not lines:
         return None
 
     tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-    stroke_w = 10
-    line_gap = 16
+    stroke_w = 7
+    line_gap = 12
     metrics = []
     max_lw = 0
     total_lh = 0
     for ln in lines:
         bb = tmp.textbbox((0, 0), ln, font=font, stroke_width=stroke_w)
-        lw = bb[2] - bb[0]
-        lh = bb[3] - bb[1]
+        lw, lh = bb[2] - bb[0], bb[3] - bb[1]
         metrics.append((ln, lw, lh, bb[0], bb[1]))
         max_lw = max(max_lw, lw)
         total_lh += lh
     total_lh += line_gap * max(0, len(lines) - 1)
 
-    pad = 34
-    cw = max_lw + pad * 2
-    ch = total_lh + pad * 2
-    canvas = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
+    pad = 26
+    canvas = Image.new("RGBA", (max_lw + pad * 2, total_lh + pad * 2), (0, 0, 0, 0))
     d = ImageDraw.Draw(canvas)
 
     cur_y = pad
     for ln, lw, lh, ox, oy in metrics:
         tx = pad + (max_lw - lw) // 2 - ox
         ty = cur_y - oy
-        # Heavy shadow pass
-        d.text((tx + 6, ty + 10), ln, font=font, fill=(0, 0, 0, 210), stroke_width=stroke_w, stroke_fill=(0, 0, 0, 210))
-        # Crisp white + black outline pass
+        d.text((tx + 5, ty + 8), ln, font=font, fill=(0, 0, 0, 200), stroke_width=stroke_w, stroke_fill=(0, 0, 0, 200))
         d.text((tx, ty), ln, font=font, fill=(255, 255, 255, 255), stroke_width=stroke_w, stroke_fill=(10, 14, 24, 255))
         cur_y += lh + line_gap
 
     return canvas
 
 
-def _prepare_beat_overlays(beat, idx):
-    """Pre-render typography overlays once per beat for silky-fast 24fps rendering."""
+def _prepare_beat_overlays(beat, idx, place_label):
     title = str(beat.get("title") or "").strip()
     kicker = str(beat.get("kicker") or "").strip()
+    side = beat.get("side", "left")
     style = beat.get("style", "brush")
 
+    beat["_place_pill"] = _build_top_place_pill(place_label, side=side)
+    beat["_kicker_pill"] = _build_kicker_pill(kicker, side=side) if kicker else None
     beat["_brush_main"] = None
     beat["_sparks_main"] = None
     beat["_outline_main"] = None
-    beat["_brush_kicker"] = None
-    beat["_sparks_kicker"] = None
 
-    if style == "split" and kicker:
-        # Reference 00:10 look: Torn yellow badge + sparks at top, heavy white outlined title at bottom
-        beat["_brush_kicker"], beat["_sparks_kicker"] = _build_torn_brush_overlay(kicker, seed=idx + 11, start_size=72, max_width=780)
-        beat["_outline_main"] = _build_outlined_text_overlay(title, start_size=90, max_width=920)
-    elif style == "outline":
-        beat["_outline_main"] = _build_outlined_text_overlay(title, start_size=92, max_width=920)
+    if style == "outline":
+        beat["_outline_main"] = _build_outlined_text_overlay(title, start_size=60, max_width=860)
     else:
-        beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=82, max_width=880)
+        beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=54, max_width=840)
 
 
 # ---------------------------------------------------------------------------
-# Camera Motion & Whip-Slide Transitions
+# True Google-Earth World/Regional Map Fly-Over Camera
 # ---------------------------------------------------------------------------
 
-def apply_camera_motion(bg_img, t_local, duration, side):
-    """
-    Viral 3-phase map camera:
-      1. 0.00-0.38s: Fast ease-out zoom-in punch (1.00 -> 1.11)
-      2. Middle: Smooth kinetic drift + gentle pan (1.11 -> 1.18)
-      3. Last 0.24s: Subtle zoom-out pull-back (1.18 -> 1.08) before switching
-    """
-    dur = max(0.5, duration)
-    if t_local < 0.38:
-        p = ease_out_cubic(t_local / 0.38)
-        zoom = 1.00 + 0.11 * p
-    elif t_local > dur - 0.24:
-        p = ease_in_out((t_local - (dur - 0.24)) / 0.24)
-        zoom = 1.18 - 0.10 * p
-    else:
-        mid_span = max(0.1, dur - 0.62)
-        p = (t_local - 0.38) / mid_span
-        zoom = 1.11 + 0.07 * p
+def _crop_master_camera(master, cx, cy, crop_w, crop_h):
+    mw, mh = master.size
+    crop_w = max(120.0, min(float(mw), crop_w))
+    crop_h = max(200.0, min(float(mh), crop_h))
+    x0 = max(0.0, min(mw - crop_w, cx - crop_w / 2.0))
+    y0 = max(0.0, min(mh - crop_h, cy - crop_h / 2.0))
+    return master.crop((int(x0), int(y0), int(x0 + crop_w), int(y0 + crop_h))).resize((W, H), Image.Resampling.BILINEAR)
 
-    overall_p = ease_in_out(t_local / dur)
+
+def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration):
+    """
+    Google-Earth style camera:
+      - First 0.78s: Zooms out to show neighbouring maps/states/countries, flies smoothly
+        across the real satellite geography from prev_side -> side, and lands on side.
+      - Remaining beat: Gentle cinematic zoom-in drift on the active territory.
+    """
+    if rig and rig.get("ok") and rig.get("master") is not None:
+        master = rig["master"]
+        cams = rig["cams"]
+        dst_cam = cams[side]
+        wide_cam = cams["wide"]
+        src_cam = cams[prev_side] if (prev_side in cams) else wide_cam
+
+        fly_dur = 0.78
+        if t_local < fly_dur:
+            p = ease_in_out(t_local / fly_dur)
+            # Parabolic zoom-out arc so neighbouring maps become clearly visible mid-flight
+            arc = math.sin(math.pi * p) if prev_side in cams and prev_side != side else (1.0 - p) * 0.35
+            cx = src_cam["cx"] + (dst_cam["cx"] - src_cam["cx"]) * p
+            cy = src_cam["cy"] + (dst_cam["cy"] - src_cam["cy"]) * p
+            base_w = src_cam["w"] + (dst_cam["w"] - src_cam["w"]) * p
+            base_h = src_cam["h"] + (dst_cam["h"] - src_cam["h"]) * p
+            # Pull camera out toward wide_cam at midpoint of flight
+            w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.82)
+            h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.82)
+            return _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
+
+        # Gentle zoom-in drift after landing
+        hold_p = ease_in_out((t_local - fly_dur) / max(0.2, duration - fly_dur))
+        zoom_factor = 1.0 - 0.08 * hold_p
+        pan_dir = -1 if side == "left" else 1
+        drift_x = dst_cam["cx"] + pan_dir * (dst_cam["w"] * 0.025) * (hold_p - 0.5)
+        return _crop_master_camera(master, drift_x, dst_cam["cy"], dst_cam["w"] * zoom_factor, dst_cam["h"] * zoom_factor)
+
+    # Fallback single-canvas zoom if rig unavailable
+    base_map = bg_cache[side]
+    p = ease_in_out(t_local / max(0.1, duration))
+    zoom = 1.02 + 0.10 * p
     cw, ch = int(W / zoom), int(H / zoom)
-    pan_dir = -1 if side == "left" else 1
-    dx = int(pan_dir * (W - cw) * 0.32 * (overall_p - 0.5))
-    left = max(0, min(W - cw, (W - cw) // 2 + dx))
-    top = max(0, min(H - ch, (H - ch) // 2))
-    return bg_img.crop((left, top, left + cw, top + ch)).resize((W, H), Image.Resampling.BILINEAR)
+    left = (W - cw) // 2
+    top = (H - ch) // 2
+    return base_map.crop((left, top, left + cw, top + ch)).resize((W, H), Image.Resampling.BILINEAR)
 
 
 def _paste_wipe_left_to_right(dst, overlay, x, y, progress):
@@ -617,98 +744,52 @@ def _paste_pop_scale(dst, overlay, cx, cy, progress):
     if progress >= 0.99:
         dst.paste(overlay, (cx - overlay.width // 2, cy - overlay.height // 2), overlay)
         return
-    sc = 0.72 + 0.28 * ease_out_back(progress)
+    sc = 0.76 + 0.24 * ease_out_back(progress)
     nw = max(1, int(overlay.width * sc))
     nh = max(1, int(overlay.height * sc))
     scaled = overlay.resize((nw, nh), Image.Resampling.BILINEAR)
-    y_slide = int((1.0 - ease_out_cubic(progress)) * 36)
+    y_slide = int((1.0 - ease_out_cubic(progress)) * 28)
     dst.paste(scaled, (cx - nw // 2, cy - nh // 2 + y_slide), scaled)
 
 
-def render_beat_frame(beat, side_labels, theme, t_local, duration, bg_cache, prev_frame=None, prev_side=None):
+def render_beat_frame(beat, rig, bg_cache, t_local, duration, prev_side=None):
     side = beat.get("side", "left")
-    label_active = side_labels[0] if side == "left" else side_labels[1]
 
-    # 1. Satellite 3D Sticker Map Camera Background
-    base_map = bg_cache.get(side)
-    if base_map is None:
-        base_map = build_flag_map_canvas(label_active, W, H, side=side)
-        bg_cache[side] = base_map
-    cam_frame = apply_camera_motion(base_map, t_local, duration, side)
+    # 1. World / Regional Satellite Map with True Fly-Over Camera
+    cam_frame = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
+    img = cam_frame.convert("RGBA")
 
-    # 2. Directional Whip-Slide Transition from previous beat (first 0.25s = 6 frames)
-    trans_dur = 0.25
-    if prev_frame is not None and t_local < trans_dur:
-        tp = ease_out_cubic(t_local / trans_dur)
-        slide_dir = -1 if (prev_side == "left" and side == "right") else 1
-        if prev_side == side:
-            slide_dir = -1
-        shift = int(W * tp)
-        comp = Image.new("RGB", (W, H))
-        if slide_dir == -1:
-            # New map slides in from Right -> Left
-            comp.paste(prev_frame, (-shift, 0))
-            comp.paste(cam_frame, (W - shift, 0))
-        else:
-            # New map slides in from Left -> Right
-            comp.paste(prev_frame, (shift, 0))
-            comp.paste(cam_frame, (shift - W, 0))
-        img = comp.convert("RGBA")
-    else:
-        img = cam_frame.convert("RGBA")
+    # 2. Clean Normal-Size Active Place Name Pill at Top Safe Zone
+    place_pill = beat.get("_place_pill")
+    if place_pill is not None and t_local >= 0.35:
+        pp = min(1.0, (t_local - 0.35) / 0.25)
+        _paste_pop_scale(img, place_pill, W // 2, 200, pp)
 
-    # 3. Optional Cutout PNG Overlay (preserved intact if available)
+    # 3. Premium Floating Element / Cutout Visual (pops in right after map lands)
     asset = beat.get("_asset")
-    if asset:
-        pop = ease_out_cubic(max(0.0, (t_local - 0.14) / 0.36))
-        if pop > 0.01:
-            if pop < 0.99:
-                scale = 0.74 + 0.26 * pop
-                aw = max(1, int(asset.width * scale))
-                ah = max(1, int(asset.height * scale))
-                scaled = asset.resize((aw, ah), Image.Resampling.BILINEAR)
-            else:
-                scaled = asset
-                aw, ah = asset.width, asset.height
-            ax = (W - aw) // 2
-            ay = int(490 + (1.0 - pop) * 65 + (760 - ah) // 2)
-            img.paste(scaled, (ax, ay), scaled)
+    if asset is not None and t_local >= 0.42:
+        ep = min(1.0, (t_local - 0.42) / 0.32)
+        _paste_pop_scale(img, asset, W // 2, 820, ep)
 
-    # 4. Staggered Viral Kinetic Typography (Dynamic Top / Bottom / Split Anchors)
-    pos = beat.get("pos", "bottom")
-    brush_kicker = beat.get("_brush_kicker")
-    sparks_kicker = beat.get("_sparks_kicker")
+    # 4. Compact, Refined Bottom Caption + Optional Kicker Pill (well inside safe zone)
+    kicker_pill = beat.get("_kicker_pill")
     brush_main = beat.get("_brush_main")
     sparks_main = beat.get("_sparks_main")
     outline_main = beat.get("_outline_main")
 
-    # Top kicker badge (split style) starts at 0.20s
-    if brush_kicker is not None and t_local >= 0.20:
-        kp = (t_local - 0.20) / 0.26
-        kx = (W - brush_kicker.width) // 2
-        ky = 310
-        _paste_wipe_left_to_right(img, brush_kicker, kx, ky, kp)
-        if sparks_kicker is not None and t_local >= 0.36:
-            sp = min(1.0, (t_local - 0.36) / 0.16)
-            _paste_pop_scale(img, sparks_kicker, kx + brush_kicker.width // 2, ky + brush_kicker.height // 2, sp)
+    if kicker_pill is not None and t_local >= 0.46:
+        kp = min(1.0, (t_local - 0.46) / 0.24)
+        _paste_pop_scale(img, kicker_pill, W // 2, 1365, kp)
 
-    # Main Title reveal (staggered later if kicker exists)
-    title_start = 0.42 if brush_kicker is not None else 0.22
-    if t_local >= title_start:
-        tp_txt = (t_local - title_start) / 0.28
-        if pos == "top":
-            anchor_y = 360
-        elif pos == "split":
-            anchor_y = 1430
-        else:
-            anchor_y = 1390
-
+    if t_local >= 0.52:
+        tp_txt = min(1.0, (t_local - 0.52) / 0.26)
+        anchor_y = 1465
         if brush_main is not None:
             bx = (W - brush_main.width) // 2
             by = anchor_y - brush_main.height // 2
             _paste_wipe_left_to_right(img, brush_main, bx, by, tp_txt)
-            if sparks_main is not None and t_local >= title_start + 0.18:
-                sp = min(1.0, (t_local - (title_start + 0.18)) / 0.16)
+            if sparks_main is not None and t_local >= 0.68:
+                sp = min(1.0, (t_local - 0.68) / 0.16)
                 _paste_pop_scale(img, sparks_main, bx + brush_main.width // 2, by + brush_main.height // 2, sp)
         elif outline_main is not None:
             _paste_pop_scale(img, outline_main, W // 2, anchor_y, tp_txt)
@@ -720,18 +801,18 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     with open(script_json_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    theme_name = data.get("theme", "geo_map")
-    theme = VERSUS_THEMES.get(theme_name, VERSUS_THEMES["geo_map"])
     side_labels = _parse_side_labels(data)
+    print(f"[Versus Studio] Building world/regional fly-over map rig for {side_labels[0]} vs {side_labels[1]}...")
 
-    print(f"[Versus Studio] Preparing 3D satellite map canvases for {side_labels[0]} vs {side_labels[1]}...")
+    rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H)
     bg_cache = {}
-    for side, label, key in [("left", side_labels[0], "left_bg"), ("right", side_labels[1], "right_bg")]:
-        manual_bg = data.get(key)
-        if manual_bg and os.path.exists(manual_bg):
-            bg_cache[side] = Image.open(manual_bg).convert("RGB").resize((W, H))
-        else:
-            bg_cache[side] = build_flag_map_canvas(label, W, H, side=side)
+    if not rig.get("ok"):
+        for side, label, key in [("left", side_labels[0], "left_bg"), ("right", side_labels[1], "right_bg")]:
+            manual_bg = data.get(key)
+            if manual_bg and os.path.exists(manual_bg):
+                bg_cache[side] = Image.open(manual_bg).convert("RGB").resize((W, H))
+            else:
+                bg_cache[side] = build_flag_map_canvas(label, W, H, side=side)
 
     beats = data.get("beats", [])
     if not beats and data.get("scenes"):
@@ -739,23 +820,25 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
 
     temp_dir = tempfile.mkdtemp(prefix="versus_")
     segment_files = []
-    prev_last_frame = None
     prev_side = None
 
-    print(f"[Versus Studio] Rendering {len(beats)} beats with satellite 3D map + kinetic transitions...")
+    print(f"[Versus Studio] Rendering {len(beats)} beats with map fly-over + premium element cards...")
     for idx, b in enumerate(beats):
+        side = b.get("side", "left")
+        place_label = side_labels[0] if side == "left" else side_labels[1]
+
         img_path = b.get("image")
         if not img_path or not os.path.exists(img_path):
-            query = b.get("image_query") or f"{b.get('title', '')} transparent PNG".strip()
-            auto_img = os.path.join(WORK_DIR, f"beat_{idx}_{abs(hash(query)) % 99999}.png")
+            query = b.get("image_query") or f"{b.get('title', '')} {place_label}".strip()
+            auto_img = os.path.join(WORK_DIR, f"elem_{abs(hash(query)) % 999999}.png")
             img_path = auto_fetch_image(query, auto_img)
-        b["_asset"] = load_cutout(img_path)
-        _prepare_beat_overlays(b, idx)
+        b["_asset"] = load_premium_element(img_path, side=side)
+        _prepare_beat_overlays(b, idx, place_label)
 
         vo_text = b.get("vo", "")
         vo_audio = os.path.join(temp_dir, f"vo_{idx}.mp3")
         audio_path = auto_generate_tts(vo_text, vo_audio)
-        dur = get_audio_duration(audio_path, float(b.get("duration", 2.5)))
+        dur = get_audio_duration(audio_path, float(b.get("duration", 2.6)))
 
         seg_mp4 = os.path.join(temp_dir, f"seg_{idx}.mp4")
         cmd = [
@@ -772,14 +855,9 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
 
         proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         frames = max(1, int(dur * FPS))
-        last_frame = None
         try:
             for i in range(frames):
-                frame = render_beat_frame(
-                    b, side_labels, theme, i / FPS, dur, bg_cache,
-                    prev_frame=prev_last_frame, prev_side=prev_side,
-                )
-                last_frame = frame
+                frame = render_beat_frame(b, rig, bg_cache, i / FPS, dur, prev_side=prev_side)
                 proc.stdin.write(frame.tobytes())
         except BrokenPipeError:
             pass
@@ -792,10 +870,10 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         if proc.returncode != 0:
             raise RuntimeError(f"ffmpeg failed on beat {idx + 1}: {err_bytes.decode(errors='ignore')[-400:]}")
 
-        prev_last_frame = last_frame
-        prev_side = b.get("side", "left")
+        prev_side = side
         segment_files.append(seg_mp4)
-        print(f"  - Beat {idx + 1}/{len(beats)} [{b.get('side')}] '{b.get('title')}' ready ({dur:.1f}s)")
+        has_img = "IMG" if b["_asset"] is not None else "NO-IMG"
+        print(f"  - Beat {idx + 1}/{len(beats)} [{side}] '{b.get('title')}' ({has_img}, {dur:.1f}s)")
 
     out_dir = os.path.dirname(os.path.abspath(output_mp4))
     if out_dir:
