@@ -28,7 +28,7 @@ FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
 os.makedirs(WORK_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/4.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/4.1 (contact: local-render)"}
 _FONT_CACHE = {}
 
 
@@ -92,7 +92,6 @@ def _fetch_wikimedia_image(query, out_path):
         with urllib.request.urlopen(req, timeout=10) as resp:
             data = json.loads(resp.read().decode("utf-8"))
         pages = (data.get("query") or {}).get("pages") or {}
-        # Prefer pages sorted by search index
         sorted_pages = sorted(pages.values(), key=lambda p: p.get("index", 99))
         for p in sorted_pages:
             thumb = (p.get("thumbnail") or {}).get("source")
@@ -164,7 +163,6 @@ def load_premium_element(path, side="left", target_size=(540, 460)):
             canvas.paste(img, (pad, pad), img)
             return canvas
 
-        # Premium floating editorial card for non-transparent photos
         cw, ch = target_size
         photo = ImageOps.fit(img.convert("RGB"), (cw, ch), Image.Resampling.LANCZOS).convert("RGBA")
 
@@ -176,7 +174,6 @@ def load_premium_element(path, side="left", target_size=(540, 460)):
         pad = 42
         canvas = Image.new("RGBA", (cw + pad * 2, ch + pad * 2), (0, 0, 0, 0))
 
-        # Deep 3D drop shadow
         sh = Image.new("L", (cw + pad * 2, ch + pad * 2), 0)
         ImageDraw.Draw(sh).rounded_rectangle(
             [pad, pad + 18, pad + cw, pad + ch + 18], radius=radius, fill=210
@@ -186,7 +183,6 @@ def load_premium_element(path, side="left", target_size=(540, 460)):
         sh_layer.putalpha(sh)
         canvas.alpha_composite(sh_layer)
 
-        # Subtle outer accent glow ring
         glow = Image.new("RGBA", canvas.size, (0, 0, 0, 0))
         ImageDraw.Draw(glow).rounded_rectangle(
             [pad - 3, pad - 3, pad + cw + 3, pad + ch + 3],
@@ -197,7 +193,6 @@ def load_premium_element(path, side="left", target_size=(540, 460)):
         glow = glow.filter(ImageFilter.GaussianBlur(radius=6))
         canvas.alpha_composite(glow)
 
-        # Paste rounded photo + crisp white inner rim
         canvas.paste(photo, (pad, pad), photo)
         ImageDraw.Draw(canvas).rounded_rectangle(
             [pad, pad, pad + cw, pad + ch],
@@ -237,7 +232,7 @@ def auto_generate_tts(text, out_audio):
     return None
 
 
-def get_audio_duration(audio_path, default_dur=2.6):
+def get_audio_duration(audio_path, default_dur=2.5):
     if not audio_path or not os.path.exists(audio_path):
         return default_dur
     try:
@@ -253,13 +248,13 @@ def get_audio_duration(audio_path, default_dur=2.6):
             text=True,
             timeout=10,
         )
-        return max(1.9, float(res.stdout.strip()) + 0.16)
+        return max(1.8, float(res.stdout.strip()) + 0.10)
     except Exception:
         return default_dur
 
 
 # ---------------------------------------------------------------------------
-# Smart Side Matching & Plan.json -> Beats
+# Smart Side Matching & Plan.json -> Beats (1-to-1 Native Sync + Legacy Fallback)
 # ---------------------------------------------------------------------------
 
 KNOWN_ALIASES = {
@@ -339,6 +334,32 @@ def _convert_plan_scenes_to_beats(data, side_labels):
     if not scenes:
         return []
 
+    # 1. Native Versus Studio Plan (1-to-1 per-beat side + dedicated short VO -> 100% synced!)
+    native_count = sum(1 for sc in scenes if str(sc.get("side") or "").lower() in ("left", "right"))
+    if native_count >= max(2, len(scenes) // 2):
+        beats = []
+        style_cycle = ["brush", "outline", "brush", "outline"]
+        for i, sc in enumerate(scenes):
+            side = str(sc.get("side") or "").lower()
+            if side not in ("left", "right"):
+                side = "left" if i % 2 == 0 else "right"
+            place_label = side_labels[0] if side == "left" else side_labels[1]
+            title = str(sc.get("caption_en") or sc.get("title") or "").strip()
+            kicker = str(sc.get("kicker") or sc.get("label") or "").strip()
+            vo = str(sc.get("line") or sc.get("vo") or "").strip()
+            q = str(sc.get("search_query") or sc.get("image_query") or f"{title} {place_label}").strip()
+            beats.append({
+                "side": side,
+                "title": title,
+                "kicker": kicker,
+                "vo": vo,
+                "image_query": q,
+                "duration": float(sc.get("duration") or 2.5),
+                "style": style_cycle[i % len(style_cycle)],
+            })
+        return beats
+
+    # 2. Legacy Motion-Graphics Plan Fallback
     left_aliases = _build_aliases(side_labels[0])
     right_aliases = _build_aliases(side_labels[1])
     raw_beats = []
@@ -506,7 +527,6 @@ def _fit_wrapped_text(text, max_width=860, max_lines=2, start_size=56, min_size=
 
 
 def _build_top_place_pill(place_name, side="left"):
-    """Normal-sized clean territory header pill so the current map is always clearly named."""
     clean = str(place_name or "").strip().upper()
     if not clean:
         return None
@@ -532,7 +552,6 @@ def _build_top_place_pill(place_name, side="left"):
 
 
 def _build_kicker_pill(text, side="left"):
-    """Compact category kicker pill above the bottom caption."""
     clean = str(text or "").strip().upper()
     if not clean:
         return None
@@ -551,7 +570,6 @@ def _build_kicker_pill(text, side="left"):
 
 
 def _build_torn_brush_overlay(text, seed=1, start_size=54, max_width=840):
-    """Compact, refined torn-edge yellow highlighter tape + dark text + subtle white sparks."""
     lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=34)
     if not lines:
         return None, None
@@ -617,7 +635,6 @@ def _build_torn_brush_overlay(text, seed=1, start_size=54, max_width=840):
 
 
 def _build_outlined_text_overlay(text, start_size=60, max_width=860):
-    """Refined smaller bold white caption with clean dark outline + shadow."""
     lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=36)
     if not lines:
         return None
@@ -683,12 +700,6 @@ def _crop_master_camera(master, cx, cy, crop_w, crop_h):
 
 
 def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration):
-    """
-    Google-Earth style camera:
-      - First 0.78s: Zooms out to show neighbouring maps/states/countries, flies smoothly
-        across the real satellite geography from prev_side -> side, and lands on side.
-      - Remaining beat: Gentle cinematic zoom-in drift on the active territory.
-    """
     if rig and rig.get("ok") and rig.get("master") is not None:
         master = rig["master"]
         cams = rig["cams"]
@@ -699,25 +710,21 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
         fly_dur = 0.78
         if t_local < fly_dur:
             p = ease_in_out(t_local / fly_dur)
-            # Parabolic zoom-out arc so neighbouring maps become clearly visible mid-flight
             arc = math.sin(math.pi * p) if prev_side in cams and prev_side != side else (1.0 - p) * 0.35
             cx = src_cam["cx"] + (dst_cam["cx"] - src_cam["cx"]) * p
             cy = src_cam["cy"] + (dst_cam["cy"] - src_cam["cy"]) * p
             base_w = src_cam["w"] + (dst_cam["w"] - src_cam["w"]) * p
             base_h = src_cam["h"] + (dst_cam["h"] - src_cam["h"]) * p
-            # Pull camera out toward wide_cam at midpoint of flight
             w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.82)
             h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.82)
             return _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
 
-        # Gentle zoom-in drift after landing
         hold_p = ease_in_out((t_local - fly_dur) / max(0.2, duration - fly_dur))
         zoom_factor = 1.0 - 0.08 * hold_p
         pan_dir = -1 if side == "left" else 1
         drift_x = dst_cam["cx"] + pan_dir * (dst_cam["w"] * 0.025) * (hold_p - 0.5)
         return _crop_master_camera(master, drift_x, dst_cam["cy"], dst_cam["w"] * zoom_factor, dst_cam["h"] * zoom_factor)
 
-    # Fallback single-canvas zoom if rig unavailable
     base_map = bg_cache[side]
     p = ease_in_out(t_local / max(0.1, duration))
     zoom = 1.02 + 0.10 * p
@@ -755,23 +762,19 @@ def _paste_pop_scale(dst, overlay, cx, cy, progress):
 def render_beat_frame(beat, rig, bg_cache, t_local, duration, prev_side=None):
     side = beat.get("side", "left")
 
-    # 1. World / Regional Satellite Map with True Fly-Over Camera
     cam_frame = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
     img = cam_frame.convert("RGBA")
 
-    # 2. Clean Normal-Size Active Place Name Pill at Top Safe Zone
     place_pill = beat.get("_place_pill")
     if place_pill is not None and t_local >= 0.35:
         pp = min(1.0, (t_local - 0.35) / 0.25)
         _paste_pop_scale(img, place_pill, W // 2, 200, pp)
 
-    # 3. Premium Floating Element / Cutout Visual (pops in right after map lands)
     asset = beat.get("_asset")
     if asset is not None and t_local >= 0.42:
         ep = min(1.0, (t_local - 0.42) / 0.32)
         _paste_pop_scale(img, asset, W // 2, 820, ep)
 
-    # 4. Compact, Refined Bottom Caption + Optional Kicker Pill (well inside safe zone)
     kicker_pill = beat.get("_kicker_pill")
     brush_main = beat.get("_brush_main")
     sparks_main = beat.get("_sparks_main")
@@ -822,7 +825,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     segment_files = []
     prev_side = None
 
-    print(f"[Versus Studio] Rendering {len(beats)} beats with map fly-over + premium element cards...")
+    print(f"[Versus Studio] Rendering {len(beats)} beats with map fly-over + 1-to-1 audio sync...")
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
         place_label = side_labels[0] if side == "left" else side_labels[1]
@@ -838,7 +841,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         vo_text = b.get("vo", "")
         vo_audio = os.path.join(temp_dir, f"vo_{idx}.mp3")
         audio_path = auto_generate_tts(vo_text, vo_audio)
-        dur = get_audio_duration(audio_path, float(b.get("duration", 2.6)))
+        dur = get_audio_duration(audio_path, float(b.get("duration", 2.5)))
 
         seg_mp4 = os.path.join(temp_dir, f"seg_{idx}.mp4")
         cmd = [
