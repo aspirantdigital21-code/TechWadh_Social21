@@ -34,10 +34,10 @@ def get_font(size):
     return ImageFont.load_default()
 
 
-F_XL = get_font(78)
+F_XL = get_font(82)
 F_LG = get_font(56)
-F_MD = get_font(42)
-F_SM = get_font(30)
+F_MD = get_font(44)
+F_SM = get_font(32)
 
 
 def ease_out_cubic(x):
@@ -52,7 +52,7 @@ def ease_in_out(x):
 
 def auto_fetch_image(query, out_path):
     """Auto-fetch image using project's existing termux/imgsearch.py if available."""
-    if os.path.exists(out_path):
+    if os.path.exists(out_path) and os.path.getsize(out_path) > 1000:
         return out_path
     imgsearch_py = os.path.join(BASE_DIR, "imgsearch.py")
     if not os.path.exists(imgsearch_py) or not query:
@@ -118,7 +118,7 @@ def get_audio_duration(audio_path, default_dur=3.0):
         return default_dur
 
 
-def load_cutout(path, target_size=(760, 760)):
+def load_cutout(path, target_size=(780, 780)):
     if not path or not os.path.exists(path):
         return None
     try:
@@ -131,11 +131,11 @@ def load_cutout(path, target_size=(760, 760)):
 def apply_camera_motion(bg_img, t_local, duration, side):
     """Smooth map zoom-in + subtle horizontal pan camera movement."""
     p = ease_in_out(t_local / max(0.1, duration))
-    zoom = 1.04 + 0.10 * p
+    zoom = 1.02 + 0.12 * p
     zw, zh = int(W * zoom), int(H * zoom)
     zoomed = bg_img.resize((zw, zh), Image.Resampling.BILINEAR)
     pan_dir = -1 if side == "left" else 1
-    dx = int(pan_dir * (zw - W) * 0.25 * (p - 0.5))
+    dx = int(pan_dir * (zw - W) * 0.28 * (p - 0.5))
     left = max(0, min(zw - W, (zw - W) // 2 + dx))
     top = max(0, min(zh - H, (zh - H) // 2))
     return zoomed.crop((left, top, left + W, top + H))
@@ -149,23 +149,15 @@ def draw_shadow_text(draw, xy, text, font, fill=(255, 255, 255), shadow=(0, 0, 0
 
 def render_beat_frame(beat, side_labels, theme, t_local, duration, bg_cache):
     side = beat.get("side", "left")
-    accent = theme["accent_left"] if side == "left" else theme["accent_right"]
     label_active = side_labels[0] if side == "left" else side_labels[1]
 
-    # 1. Animated Flag-Map Camera Background (no plain card!)
+    # 1. Clean Animated Flag-Map Camera Background (NO top pill UI, NO bottom progress bar)
     base_map = bg_cache.get(side)
     if base_map is None:
         base_map = build_flag_map_canvas(label_active, W, H)
         bg_cache[side] = base_map
     img = apply_camera_motion(base_map, t_local, duration, side).convert("RGBA")
     d = ImageDraw.Draw(img)
-
-    # Top Country/Side Pill (minimal overlay)
-    d.rounded_rectangle([120, 76, 960, 156], radius=40, fill=(10, 18, 32, 195), outline=(255, 255, 255, 110), width=3)
-    pill_box = [128, 84, 534, 148] if side == "left" else [546, 84, 952, 148]
-    d.rounded_rectangle(pill_box, radius=32, fill=accent + (240,))
-    d.text((220, 96), side_labels[0].upper(), font=F_SM, fill=(15, 23, 42) if side == "left" else (226, 232, 240))
-    d.text((645, 96), side_labels[1].upper(), font=F_SM, fill=(15, 23, 42) if side == "right" else (226, 232, 240))
 
     # 2. Direct Cutout PNG Overlay directly on top of the map (spring scale-in)
     pop = ease_out_cubic(t_local / 0.42)
@@ -176,14 +168,13 @@ def render_beat_frame(beat, side_labels, theme, t_local, duration, bg_cache):
         ah = max(1, int(asset.height * scale))
         scaled = asset.resize((aw, ah), Image.Resampling.LANCZOS)
         ax = (W - aw) // 2
-        ay = int(520 + (1.0 - pop) * 70 + (720 - ah) // 2)
-        # Soft drop shadow under cutout
+        ay = int(500 + (1.0 - pop) * 70 + (740 - ah) // 2)
         shadow_mask = scaled.split()[3].filter(ImageFilter.GaussianBlur(radius=14))
-        shadow_img = Image.new("RGBA", scaled.size, (0, 0, 0, 170))
+        shadow_img = Image.new("RGBA", scaled.size, (0, 0, 0, 175))
         img.paste(shadow_img, (ax, ay + 18), shadow_mask)
         img.paste(scaled, (ax, ay), scaled)
 
-    # 3. Bold Kinetic Title (Reference Style: Yellow highlight strip or crisp white shadow text)
+    # 3. Bold Kinetic Title (Reference Style: Yellow brush-highlight strip + white shadow sub-text)
     title = beat.get("title", "").upper()
     sub = beat.get("sub", "").upper()
     title_y = int(1290 + (1.0 - pop) * 50)
@@ -192,11 +183,10 @@ def render_beat_frame(beat, side_labels, theme, t_local, duration, bg_cache):
         bbox = d.textbbox((0, 0), title, font=F_XL)
         tw = bbox[2] - bbox[0]
         tx = max(60, (W - tw) // 2)
-        # Yellow brush-highlight strip behind title
         d.rounded_rectangle(
-            [tx - 32, title_y - 16, tx + tw + 32, title_y + 92],
+            [tx - 32, title_y - 16, tx + tw + 32, title_y + 96],
             radius=14,
-            fill=(250, 204, 21, 245),
+            fill=(250, 204, 21, 248),
         )
         d.text((tx, title_y), title, font=F_XL, fill=(15, 23, 42, 255))
 
@@ -204,13 +194,7 @@ def render_beat_frame(beat, side_labels, theme, t_local, duration, bg_cache):
         sbbox = d.textbbox((0, 0), sub, font=F_MD)
         sw = sbbox[2] - sbbox[0]
         sx = (W - sw) // 2
-        draw_shadow_text(d, (sx, title_y + 118), sub, F_MD, fill=(255, 255, 255, 255))
-
-    # Bottom subtle beat progress bar
-    bar_w = int(860 * min(1.0, t_local / max(0.1, duration)))
-    d.rounded_rectangle([110, 1770, 970, 1786], radius=8, fill=(255, 255, 255, 70))
-    if bar_w > 0:
-        d.rounded_rectangle([110, 1770, 110 + bar_w, 1786], radius=8, fill=accent + (255,))
+        draw_shadow_text(d, (sx, title_y + 122), sub, F_MD, fill=(255, 255, 255, 255))
 
     return img.convert("RGB")
 
@@ -223,7 +207,6 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     theme = VERSUS_THEMES.get(theme_name, VERSUS_THEMES["geo_map"])
     side_labels = [data.get("left_label", "India"), data.get("right_label", "Pakistan")]
 
-    # Pre-build flag-map canvases from GeoJSON + FlagCDN automatically
     print(f"[Versus Studio] Preparing map canvases for {side_labels[0]} vs {side_labels[1]}...")
     bg_cache = {}
     for side, label, key in [("left", side_labels[0], "left_bg"), ("right", side_labels[1], "right_bg")]:
@@ -237,7 +220,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     temp_dir = tempfile.mkdtemp(prefix="versus_")
     segment_files = []
 
-    print(f"[Versus Studio] Rendering {len(beats)} beats with map animation...")
+    print(f"[Versus Studio] Rendering {len(beats)} beats with clean map animation...")
     for idx, b in enumerate(beats):
         img_path = b.get("image")
         if not img_path or not os.path.exists(img_path):
