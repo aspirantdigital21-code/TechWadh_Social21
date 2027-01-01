@@ -3,6 +3,7 @@ import os
 import re
 import json
 import math
+import time
 import random
 import shutil
 import subprocess
@@ -28,7 +29,7 @@ FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
 os.makedirs(WORK_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/4.1 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/4.2 (contact: local-render)"}
 _FONT_CACHE = {}
 
 
@@ -73,47 +74,58 @@ def ease_in_out(x):
 
 
 # ---------------------------------------------------------------------------
-# Guaranteed Element / Cutout Fetcher (imgsearch.py + Wikipedia/Wikimedia API)
+# Guaranteed Element / Cutout Fetcher (filters out maps/diagrams + 2-pass retry)
 # ---------------------------------------------------------------------------
 
-def _fetch_wikimedia_image(query, out_path):
-    """Reliable free image fetcher via Wikipedia REST / MediaWiki API (no API key)."""
-    clean_q = re.sub(r"\b(transparent|png|cutout|vector|icon)\b", "", str(query or ""), flags=re.IGNORECASE).strip()
-    if not clean_q:
-        return None
-    try:
-        enc = urllib.parse.quote(clean_q)
-        url = (
-            "https://en.wikipedia.org/w/api.php?action=query&format=json"
-            f"&generator=search&gsrsearch={enc}&gsrlimit=4"
-            "&prop=pageimages&piprop=thumbnail&pithumbsize=720"
-        )
-        req = urllib.request.Request(url, headers=HEADERS)
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        pages = (data.get("query") or {}).get("pages") or {}
-        sorted_pages = sorted(pages.values(), key=lambda p: p.get("index", 99))
-        for p in sorted_pages:
-            thumb = (p.get("thumbnail") or {}).get("source")
-            if not thumb:
-                continue
-            low_u = thumb.lower()
-            if any(bad in low_u for bad in ["flag_of_", "locator_map", "map_of_", ".svg"]):
-                continue
-            ireq = urllib.request.Request(thumb, headers=HEADERS)
-            with urllib.request.urlopen(ireq, timeout=10) as ir:
-                raw = ir.read()
-            if len(raw) > 2500:
-                img = Image.open(io.BytesIO(raw)).convert("RGBA")
-                img.save(out_path, "PNG")
-                return out_path
-    except Exception:
-        pass
+BAD_IMG_WORDS = (
+    "flag_of_", "locator_map", "map_of_", "_map.", "_map_", "route_map",
+    "railway_map", "line_map", "diagram", "chart", "coat_of_arms", "emblem",
+    "seal_of_", "location_", ".svg", "network_map", "system_map",
+)
+
+
+def _fetch_wikimedia_image(query, out_path, fallback_query=None):
+    """Reliable free photo fetcher via Wikipedia API, rejecting maps/diagrams."""
+    queries = []
+    for raw_q in (query, fallback_query):
+        cq = re.sub(r"\b(transparent|png|cutout|vector|icon)\b", "", str(raw_q or ""), flags=re.IGNORECASE).strip()
+        if cq and cq not in queries:
+            queries.append(cq)
+
+    for clean_q in queries:
+        try:
+            enc = urllib.parse.quote(clean_q)
+            url = (
+                "https://en.wikipedia.org/w/api.php?action=query&format=json"
+                f"&generator=search&gsrsearch={enc}&gsrlimit=6"
+                "&prop=pageimages&piprop=thumbnail&pithumbsize=720"
+            )
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            pages = (data.get("query") or {}).get("pages") or {}
+            sorted_pages = sorted(pages.values(), key=lambda p: p.get("index", 99))
+            for p in sorted_pages:
+                thumb = (p.get("thumbnail") or {}).get("source")
+                if not thumb:
+                    continue
+                low_u = thumb.lower()
+                if any(bad in low_u for bad in BAD_IMG_WORDS):
+                    continue
+                ireq = urllib.request.Request(thumb, headers=HEADERS)
+                with urllib.request.urlopen(ireq, timeout=10) as ir:
+                    raw = ir.read()
+                if len(raw) > 2500:
+                    img = Image.open(io.BytesIO(raw)).convert("RGBA")
+                    img.save(out_path, "PNG")
+                    return out_path
+        except Exception:
+            continue
     return None
 
 
-def auto_fetch_image(query, out_path):
-    """Auto-fetch subject image using imgsearch.py first, then Wikipedia/Wikimedia fallback."""
+def auto_fetch_image(query, out_path, fallback_query=None):
+    """Auto-fetch subject image using imgsearch.py first, then Wikipedia photo fallback."""
     if os.path.exists(out_path) and os.path.getsize(out_path) > 2000:
         return out_path
     imgsearch_py = os.path.join(BASE_DIR, "imgsearch.py")
@@ -123,12 +135,12 @@ def auto_fetch_image(query, out_path):
                 [sys.executable, imgsearch_py, query, out_path],
                 [sys.executable, imgsearch_py, "--query", query, "--out", out_path],
             ]:
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=20)
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=18)
                 if res.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 2000:
                     return out_path
         except Exception:
             pass
-    return _fetch_wikimedia_image(query, out_path)
+    return _fetch_wikimedia_image(query, out_path, fallback_query=fallback_query)
 
 
 def _is_transparent_cutout(img_rgba):
@@ -141,11 +153,10 @@ def _is_transparent_cutout(img_rgba):
     return (transparent_px / float(total)) > 0.08
 
 
-def load_premium_element(path, side="left", target_size=(540, 460)):
+def load_premium_element(path, side="left", target_size=(460, 320)):
     """
-    Prepare the subject visual in full premium design:
-      - Transparent PNG cutout -> floating 3D cutout with soft drop shadow.
-      - Standard photo -> sleek rounded glass-framed floating card with accent rim + 3D shadow.
+    Compact, sleek floating visual card placed ABOVE the map so the country/state
+    map remains 100% visible underneath.
     """
     if not path or not os.path.exists(path):
         return None
@@ -154,31 +165,31 @@ def load_premium_element(path, side="left", target_size=(540, 460)):
         accent = (56, 189, 248) if side == "right" else (250, 204, 21)
 
         if _is_transparent_cutout(img):
-            img = ImageOps.contain(img, (600, 520), Image.Resampling.LANCZOS)
-            pad = 36
+            img = ImageOps.contain(img, (480, 350), Image.Resampling.LANCZOS)
+            pad = 30
             canvas = Image.new("RGBA", (img.width + pad * 2, img.height + pad * 2), (0, 0, 0, 0))
-            sh_mask = img.split()[3].filter(ImageFilter.GaussianBlur(radius=14))
+            sh_mask = img.split()[3].filter(ImageFilter.GaussianBlur(radius=12))
             sh_img = Image.new("RGBA", img.size, (0, 0, 0, 175))
-            canvas.paste(sh_img, (pad, pad + 18), sh_mask)
+            canvas.paste(sh_img, (pad, pad + 14), sh_mask)
             canvas.paste(img, (pad, pad), img)
             return canvas
 
         cw, ch = target_size
         photo = ImageOps.fit(img.convert("RGB"), (cw, ch), Image.Resampling.LANCZOS).convert("RGBA")
 
-        radius = 28
+        radius = 24
         mask = Image.new("L", (cw, ch), 0)
         ImageDraw.Draw(mask).rounded_rectangle([0, 0, cw, ch], radius=radius, fill=255)
         photo.putalpha(mask)
 
-        pad = 42
+        pad = 34
         canvas = Image.new("RGBA", (cw + pad * 2, ch + pad * 2), (0, 0, 0, 0))
 
         sh = Image.new("L", (cw + pad * 2, ch + pad * 2), 0)
         ImageDraw.Draw(sh).rounded_rectangle(
-            [pad, pad + 18, pad + cw, pad + ch + 18], radius=radius, fill=210
+            [pad, pad + 14, pad + cw, pad + ch + 14], radius=radius, fill=200
         )
-        sh = sh.filter(ImageFilter.GaussianBlur(radius=20))
+        sh = sh.filter(ImageFilter.GaussianBlur(radius=16))
         sh_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 255))
         sh_layer.putalpha(sh)
         canvas.alpha_composite(sh_layer)
@@ -187,18 +198,18 @@ def load_premium_element(path, side="left", target_size=(540, 460)):
         ImageDraw.Draw(glow).rounded_rectangle(
             [pad - 3, pad - 3, pad + cw + 3, pad + ch + 3],
             radius=radius + 3,
-            outline=(*accent, 190),
-            width=6,
+            outline=(*accent, 185),
+            width=5,
         )
-        glow = glow.filter(ImageFilter.GaussianBlur(radius=6))
+        glow = glow.filter(ImageFilter.GaussianBlur(radius=5))
         canvas.alpha_composite(glow)
 
         canvas.paste(photo, (pad, pad), photo)
         ImageDraw.Draw(canvas).rounded_rectangle(
             [pad, pad, pad + cw, pad + ch],
             radius=radius,
-            outline=(255, 255, 255, 240),
-            width=5,
+            outline=(255, 255, 255, 235),
+            width=4,
         )
         return canvas
     except Exception:
@@ -206,29 +217,41 @@ def load_premium_element(path, side="left", target_size=(540, 460)):
 
 
 def auto_generate_tts(text, out_audio):
-    """Auto-generate voiceover using project's termux/tts.py or edge-tts fallback."""
-    if not text:
+    """Reliable TTS with automatic retries + multi-voice fallback so NO beat goes silent."""
+    clean_text = re.sub(r"\s+", " ", str(text or "").strip())
+    if not clean_text:
         return None
+
     tts_py = os.path.join(BASE_DIR, "tts.py")
-    if os.path.exists(tts_py):
-        try:
+    has_edge = bool(shutil.which("edge-tts"))
+
+    for attempt in range(3):
+        if os.path.exists(tts_py):
             for cmd in [
-                [sys.executable, tts_py, text, out_audio],
-                [sys.executable, tts_py, "--text", text, "--out", out_audio],
+                [sys.executable, tts_py, clean_text, out_audio],
+                [sys.executable, tts_py, "--text", clean_text, "--out", out_audio],
             ]:
+                try:
+                    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                    if res.returncode == 0 and os.path.exists(out_audio) and os.path.getsize(out_audio) > 500:
+                        return out_audio
+                except Exception:
+                    pass
+
+        if has_edge:
+            voices = ["hi-IN-MadhurNeural", "hi-IN-SwaraNeural"]
+            voice = voices[attempt % len(voices)]
+            try:
+                cmd = ["edge-tts", "--voice", voice, "--text", clean_text, "--write-media", out_audio]
                 res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
                 if res.returncode == 0 and os.path.exists(out_audio) and os.path.getsize(out_audio) > 500:
                     return out_audio
-        except Exception:
-            pass
-    if shutil.which("edge-tts"):
-        try:
-            cmd = ["edge-tts", "--voice", "hi-IN-MadhurNeural", "--text", text, "--write-media", out_audio]
-            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
-            if res.returncode == 0 and os.path.exists(out_audio) and os.path.getsize(out_audio) > 500:
-                return out_audio
-        except Exception:
-            pass
+            except Exception:
+                pass
+
+        time.sleep(0.9 * (attempt + 1))
+
+    print(f"  [WARN] TTS failed after 3 retries for: {clean_text[:45]}...")
     return None
 
 
@@ -248,7 +271,7 @@ def get_audio_duration(audio_path, default_dur=2.5):
             text=True,
             timeout=10,
         )
-        return max(1.8, float(res.stdout.strip()) + 0.10)
+        return max(1.9, float(res.stdout.strip()) + 0.12)
     except Exception:
         return default_dur
 
@@ -334,7 +357,6 @@ def _convert_plan_scenes_to_beats(data, side_labels):
     if not scenes:
         return []
 
-    # 1. Native Versus Studio Plan (1-to-1 per-beat side + dedicated short VO -> 100% synced!)
     native_count = sum(1 for sc in scenes if str(sc.get("side") or "").lower() in ("left", "right"))
     if native_count >= max(2, len(scenes) // 2):
         beats = []
@@ -359,7 +381,6 @@ def _convert_plan_scenes_to_beats(data, side_labels):
             })
         return beats
 
-    # 2. Legacy Motion-Graphics Plan Fallback
     left_aliases = _build_aliases(side_labels[0])
     right_aliases = _build_aliases(side_labels[1])
     raw_beats = []
@@ -424,34 +445,6 @@ def _convert_plan_scenes_to_beats(data, side_labels):
             })
             continue
 
-        colon_steps = [st for st in steps if ":" in str(st)]
-        if len(colon_steps) >= 2:
-            matched_steps = []
-            for st in colon_steps[:2]:
-                prefix, val = str(st).split(":", 1)
-                st_side = _match_side(prefix, left_aliases, right_aliases)
-                matched_steps.append((st_side, val.strip()))
-            if matched_steps[0][0] != matched_steps[1][0]:
-                s_a = matched_steps[0][0] or "left"
-                s_b = matched_steps[1][0] or ("right" if s_a == "left" else "left")
-                raw_beats.append({
-                    "side": s_a,
-                    "title": matched_steps[0][1],
-                    "kicker": caption if len(caption.split()) <= 3 else "",
-                    "vo": vo,
-                    "image_query": f"{matched_steps[0][1]} {side_labels[0 if s_a == 'left' else 1]}",
-                    "duration": 2.6,
-                })
-                raw_beats.append({
-                    "side": s_b,
-                    "title": matched_steps[1][1],
-                    "kicker": caption if len(caption.split()) <= 3 else "",
-                    "vo": "",
-                    "image_query": f"{matched_steps[1][1]} {side_labels[0 if s_b == 'left' else 1]}",
-                    "duration": 2.6,
-                })
-                continue
-
         resolved_side = _match_side(f"{caption} {headline} {label}", left_aliases, right_aliases)
         if not resolved_side:
             resolved_side = "left" if len(raw_beats) % 2 == 0 else "right"
@@ -484,10 +477,10 @@ def _convert_plan_scenes_to_beats(data, side_labels):
 
 
 # ---------------------------------------------------------------------------
-# Refined Smaller Typography (Clean, Normal-Size Map Pill + Compact Caption)
+# Refined Compact Typography
 # ---------------------------------------------------------------------------
 
-def _fit_wrapped_text(text, max_width=860, max_lines=2, start_size=56, min_size=34):
+def _fit_wrapped_text(text, max_width=860, max_lines=2, start_size=54, min_size=34):
     clean = re.sub(r"\s+", " ", str(text or "").strip()).upper()
     if not clean:
         return [], get_font(start_size)
@@ -526,50 +519,25 @@ def _fit_wrapped_text(text, max_width=860, max_lines=2, start_size=56, min_size=
     return _wrap_for_font(font), font
 
 
-def _build_top_place_pill(place_name, side="left"):
-    clean = str(place_name or "").strip().upper()
-    if not clean:
-        return None
-    font = get_font(34)
-    accent = (56, 189, 248) if side == "right" else (250, 204, 21)
-    tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-    bb = tmp.textbbox((0, 0), clean, font=font)
-    tw, th = bb[2] - bb[0], bb[3] - bb[1]
-    pad_x, pad_y = 26, 14
-    dot_r = 7
-    dot_gap = 14
-    w = tw + pad_x * 2 + dot_r * 2 + dot_gap
-    h = th + pad_y * 2
-    canvas = Image.new("RGBA", (w + 12, h + 16), (0, 0, 0, 0))
-    d = ImageDraw.Draw(canvas)
-    d.rounded_rectangle([6, 10, 6 + w, 10 + h], radius=h // 2, fill=(0, 0, 0, 140))
-    d.rounded_rectangle([4, 4, 4 + w, 4 + h], radius=h // 2, fill=(10, 16, 30, 225), outline=(*accent, 235), width=3)
-    dx = 4 + pad_x + dot_r
-    dy = 4 + h // 2
-    d.ellipse([dx - dot_r, dy - dot_r, dx + dot_r, dy + dot_r], fill=(*accent, 255))
-    d.text((dx + dot_r + dot_gap - bb[0], 4 + pad_y - bb[1]), clean, font=font, fill=(255, 255, 255, 255))
-    return canvas
-
-
 def _build_kicker_pill(text, side="left"):
     clean = str(text or "").strip().upper()
     if not clean:
         return None
-    font = get_font(28)
+    font = get_font(26)
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
     bb = tmp.textbbox((0, 0), clean, font=font)
     tw, th = bb[2] - bb[0], bb[3] - bb[1]
-    pad_x, pad_y = 22, 10
+    pad_x, pad_y = 20, 9
     w, h = tw + pad_x * 2, th + pad_y * 2
     canvas = Image.new("RGBA", (w + 8, h + 10), (0, 0, 0, 0))
     d = ImageDraw.Draw(canvas)
-    d.rounded_rectangle([4, 4, 4 + w, 4 + h], radius=h // 2, fill=(12, 18, 32, 215), outline=(*accent, 210), width=2)
+    d.rounded_rectangle([4, 4, 4 + w, 4 + h], radius=h // 2, fill=(12, 18, 32, 220), outline=(*accent, 215), width=2)
     d.text((4 + pad_x - bb[0], 4 + pad_y - bb[1]), clean, font=font, fill=(*accent, 255))
     return canvas
 
 
-def _build_torn_brush_overlay(text, seed=1, start_size=54, max_width=840):
+def _build_torn_brush_overlay(text, seed=1, start_size=52, max_width=840):
     lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=34)
     if not lines:
         return None, None
@@ -587,8 +555,8 @@ def _build_torn_brush_overlay(text, seed=1, start_size=54, max_width=840):
         total_lh += lh
     total_lh += line_gap * max(0, len(lines) - 1)
 
-    pad_x, pad_y = 36, 20
-    extra_margin = 30
+    pad_x, pad_y = 34, 18
+    extra_margin = 28
     bw, bh = max_lw + pad_x * 2, total_lh + pad_y * 2
     cw, ch = bw + extra_margin * 2, bh + extra_margin * 2
 
@@ -634,7 +602,7 @@ def _build_torn_brush_overlay(text, seed=1, start_size=54, max_width=840):
     return canvas, sparks
 
 
-def _build_outlined_text_overlay(text, start_size=60, max_width=860):
+def _build_outlined_text_overlay(text, start_size=56, max_width=860):
     lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=36)
     if not lines:
         return None
@@ -653,7 +621,7 @@ def _build_outlined_text_overlay(text, start_size=60, max_width=860):
         total_lh += lh
     total_lh += line_gap * max(0, len(lines) - 1)
 
-    pad = 26
+    pad = 24
     canvas = Image.new("RGBA", (max_lw + pad * 2, total_lh + pad * 2), (0, 0, 0, 0))
     d = ImageDraw.Draw(canvas)
 
@@ -674,16 +642,15 @@ def _prepare_beat_overlays(beat, idx, place_label):
     side = beat.get("side", "left")
     style = beat.get("style", "brush")
 
-    beat["_place_pill"] = _build_top_place_pill(place_label, side=side)
     beat["_kicker_pill"] = _build_kicker_pill(kicker, side=side) if kicker else None
     beat["_brush_main"] = None
     beat["_sparks_main"] = None
     beat["_outline_main"] = None
 
     if style == "outline":
-        beat["_outline_main"] = _build_outlined_text_overlay(title, start_size=60, max_width=860)
+        beat["_outline_main"] = _build_outlined_text_overlay(title, start_size=56, max_width=860)
     else:
-        beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=54, max_width=840)
+        beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=52, max_width=840)
 
 
 # ---------------------------------------------------------------------------
@@ -707,12 +674,16 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
         wide_cam = cams["wide"]
         src_cam = cams[prev_side] if (prev_side in cams) else wide_cam
 
-        fly_dur = 0.78
+        # Shift camera focus slightly UP so the country sits cleanly in the lower-middle (below the photo card!)
+        dst_cy = dst_cam["cy"] - dst_cam["h"] * 0.06
+        src_cy = src_cam["cy"] - src_cam["h"] * 0.06 if (prev_side in cams) else wide_cam["cy"]
+
+        fly_dur = 0.72
         if t_local < fly_dur:
             p = ease_in_out(t_local / fly_dur)
             arc = math.sin(math.pi * p) if prev_side in cams and prev_side != side else (1.0 - p) * 0.35
             cx = src_cam["cx"] + (dst_cam["cx"] - src_cam["cx"]) * p
-            cy = src_cam["cy"] + (dst_cam["cy"] - src_cam["cy"]) * p
+            cy = src_cy + (dst_cy - src_cy) * p
             base_w = src_cam["w"] + (dst_cam["w"] - src_cam["w"]) * p
             base_h = src_cam["h"] + (dst_cam["h"] - src_cam["h"]) * p
             w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.82)
@@ -720,10 +691,10 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
             return _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
 
         hold_p = ease_in_out((t_local - fly_dur) / max(0.2, duration - fly_dur))
-        zoom_factor = 1.0 - 0.08 * hold_p
+        zoom_factor = 1.0 - 0.07 * hold_p
         pan_dir = -1 if side == "left" else 1
         drift_x = dst_cam["cx"] + pan_dir * (dst_cam["w"] * 0.025) * (hold_p - 0.5)
-        return _crop_master_camera(master, drift_x, dst_cam["cy"], dst_cam["w"] * zoom_factor, dst_cam["h"] * zoom_factor)
+        return _crop_master_camera(master, drift_x, dst_cy, dst_cam["w"] * zoom_factor, dst_cam["h"] * zoom_factor)
 
     base_map = bg_cache[side]
     p = ease_in_out(t_local / max(0.1, duration))
@@ -751,48 +722,46 @@ def _paste_pop_scale(dst, overlay, cx, cy, progress):
     if progress >= 0.99:
         dst.paste(overlay, (cx - overlay.width // 2, cy - overlay.height // 2), overlay)
         return
-    sc = 0.76 + 0.24 * ease_out_back(progress)
+    sc = 0.78 + 0.22 * ease_out_back(progress)
     nw = max(1, int(overlay.width * sc))
     nh = max(1, int(overlay.height * sc))
     scaled = overlay.resize((nw, nh), Image.Resampling.BILINEAR)
-    y_slide = int((1.0 - ease_out_cubic(progress)) * 28)
+    y_slide = int((1.0 - ease_out_cubic(progress)) * 24)
     dst.paste(scaled, (cx - nw // 2, cy - nh // 2 + y_slide), scaled)
 
 
 def render_beat_frame(beat, rig, bg_cache, t_local, duration, prev_side=None):
     side = beat.get("side", "left")
 
+    # 1. World / Regional Satellite Map with True Fly-Over Camera
     cam_frame = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
     img = cam_frame.convert("RGBA")
 
-    place_pill = beat.get("_place_pill")
-    if place_pill is not None and t_local >= 0.35:
-        pp = min(1.0, (t_local - 0.35) / 0.25)
-        _paste_pop_scale(img, place_pill, W // 2, 200, pp)
-
+    # 2. Compact Floating Element Card ABOVE the map (pops in AFTER fly-over lands at 0.68s)
     asset = beat.get("_asset")
-    if asset is not None and t_local >= 0.42:
-        ep = min(1.0, (t_local - 0.42) / 0.32)
-        _paste_pop_scale(img, asset, W // 2, 820, ep)
+    if asset is not None and t_local >= 0.66:
+        ep = min(1.0, (t_local - 0.66) / 0.28)
+        _paste_pop_scale(img, asset, W // 2, 460, ep)
 
+    # 3. Compact Kicker + Title BELOW the map (clean safe zone, zero overlap)
     kicker_pill = beat.get("_kicker_pill")
     brush_main = beat.get("_brush_main")
     sparks_main = beat.get("_sparks_main")
     outline_main = beat.get("_outline_main")
 
-    if kicker_pill is not None and t_local >= 0.46:
-        kp = min(1.0, (t_local - 0.46) / 0.24)
-        _paste_pop_scale(img, kicker_pill, W // 2, 1365, kp)
+    if kicker_pill is not None and t_local >= 0.72:
+        kp = min(1.0, (t_local - 0.72) / 0.22)
+        _paste_pop_scale(img, kicker_pill, W // 2, 1390, kp)
 
-    if t_local >= 0.52:
-        tp_txt = min(1.0, (t_local - 0.52) / 0.26)
-        anchor_y = 1465
+    if t_local >= 0.78:
+        tp_txt = min(1.0, (t_local - 0.78) / 0.24)
+        anchor_y = 1485
         if brush_main is not None:
             bx = (W - brush_main.width) // 2
             by = anchor_y - brush_main.height // 2
             _paste_wipe_left_to_right(img, brush_main, bx, by, tp_txt)
-            if sparks_main is not None and t_local >= 0.68:
-                sp = min(1.0, (t_local - 0.68) / 0.16)
+            if sparks_main is not None and t_local >= 0.94:
+                sp = min(1.0, (t_local - 0.94) / 0.14)
                 _paste_pop_scale(img, sparks_main, bx + brush_main.width // 2, by + brush_main.height // 2, sp)
         elif outline_main is not None:
             _paste_pop_scale(img, outline_main, W // 2, anchor_y, tp_txt)
@@ -825,16 +794,17 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     segment_files = []
     prev_side = None
 
-    print(f"[Versus Studio] Rendering {len(beats)} beats with map fly-over + 1-to-1 audio sync...")
+    print(f"[Versus Studio] Rendering {len(beats)} beats with non-overlapping layout + retried TTS...")
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
         place_label = side_labels[0] if side == "left" else side_labels[1]
+        title = str(b.get("title") or "").strip()
 
         img_path = b.get("image")
         if not img_path or not os.path.exists(img_path):
-            query = b.get("image_query") or f"{b.get('title', '')} {place_label}".strip()
-            auto_img = os.path.join(WORK_DIR, f"elem_{abs(hash(query)) % 999999}.png")
-            img_path = auto_fetch_image(query, auto_img)
+            query = b.get("image_query") or f"{title} {place_label}".strip()
+            auto_img = os.path.join(WORK_DIR, f"elem2_{abs(hash(query)) % 999999}.png")
+            img_path = auto_fetch_image(query, auto_img, fallback_query=title)
         b["_asset"] = load_premium_element(img_path, side=side)
         _prepare_beat_overlays(b, idx, place_label)
 
@@ -876,7 +846,8 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         prev_side = side
         segment_files.append(seg_mp4)
         has_img = "IMG" if b["_asset"] is not None else "NO-IMG"
-        print(f"  - Beat {idx + 1}/{len(beats)} [{side}] '{b.get('title')}' ({has_img}, {dur:.1f}s)")
+        has_aud = "VO" if (audio_path and os.path.exists(audio_path)) else "MUTE"
+        print(f"  - Beat {idx + 1}/{len(beats)} [{side}] '{title}' ({has_img}, {has_aud}, {dur:.1f}s)")
 
     out_dir = os.path.dirname(os.path.abspath(output_mp4))
     if out_dir:
