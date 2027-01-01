@@ -50,7 +50,11 @@ function versusStudioPrompt(body, tag){
     "    - kicker: 1 to 2 word uppercase English category tag (e.g. 'BULLET TRAIN', 'CURRENCY', 'STREET FOOD', 'TOP CAR', 'LANDMARK')\n" +
     "    - caption_en: 1 to 3 word exact subject/item name for THAT side ONLY (e.g. 'Vande Bharat', 'Shinkansen', 'Pani Puri', 'Takoyaki', 'Taj Mahal', 'Mount Fuji')\n" +
     "    - line: ONE ultra-crisp, energetic spoken Hindi/Hinglish punchline in Devanagari (5 to 8 words MAX) about THAT single side only. Write all numbers/currency as spoken Hindi words. No filler or formal newsroom words.\n" +
-    "    - search_query: 2 to 4 word clean English object-focused photo query for THAT exact item (e.g. 'Vande Bharat Express train', 'Shinkansen bullet train', 'Indian 500 rupee banknote', 'Pani Puri chaat', 'Taj Mahal Agra'). NEVER include words like map, route, chart, or diagram.\n" +
+    "    - search_query: 3 to 5 word clean English subject-focused photo query for THAT exact item:\n" +
+    "        * For car/bike brands, name a modern flagship model (e.g. 'Maruti Suzuki Swift modern car', 'Toyota Fortuner modern car', not just the brand name).\n" +
+    "        * For food, include 'close up dish' (e.g. 'Pani Puri Indian street food close up', 'Takoyaki Japanese dish close up').\n" +
+    "        * For trains/currency, be concrete (e.g. 'Vande Bharat Express train', 'Shinkansen bullet train Japan', 'Indian 500 rupee banknote').\n" +
+    "        * NEVER include words like map, route, network, chart, or diagram.\n" +
     "    - visual: 20+ char English visual concept describing the map zoom and floating cutout item\n" +
     "- social: {youtube, instagram, facebook} each with title, description, hashtags, tags, first_comment (statement only, NO questions).\n" +
     "SOURCE BEGIN\n" + srcText + "\nSOURCE END";

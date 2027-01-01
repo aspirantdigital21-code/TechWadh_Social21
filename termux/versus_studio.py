@@ -30,6 +30,7 @@ try:
         fetch_transparent_wikimedia_png,
         is_bad_thumbnail,
         is_landmark_query,
+        looks_like_map_or_diagram,
         prepare_versus_subject,
     )
     _HAS_CUTOUT_ENGINE = True
@@ -39,14 +40,19 @@ except Exception:
         "flag_of_", "locator_map", "map_of_", "_map.", "_map_", "route_map",
         "railway_map", "line_map", "diagram", "chart", "coat_of_arms", "emblem",
         "seal_of_", "location_", ".svg", "network_map", "system_map",
+        "shinkansen_map", "route", "corridor", "network",
     )
+
+    def looks_like_map_or_diagram(_img):
+        return False
 
 W, H = 1080, 1920
 FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
 os.makedirs(WORK_DIR, exist_ok=True)
+WHOOSH_SFX = os.path.join(BASE_DIR, "intro_whoosh.wav")
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/4.3 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/4.4 (contact: local-render)"}
 _FONT_CACHE = {}
 _DIM_LAYER = Image.new("RGBA", (W, H), (4, 8, 18, 28))
 
@@ -108,12 +114,18 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
         if cq and cq not in queries:
             queries.append(cq)
 
+    # Extra photo-oriented fallback if first queries return maps
+    if queries:
+        extra = f"{queries[0]} photo"
+        if extra not in queries:
+            queries.append(extra)
+
     for clean_q in queries:
         try:
             enc = urllib.parse.quote(clean_q)
             url = (
                 "https://en.wikipedia.org/w/api.php?action=query&format=json"
-                f"&generator=search&gsrsearch={enc}&gsrlimit=6"
+                f"&generator=search&gsrsearch={enc}&gsrlimit=8"
                 "&prop=pageimages&piprop=thumbnail&pithumbsize=720"
             )
             req = urllib.request.Request(url, headers=HEADERS)
@@ -133,6 +145,8 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
                     raw = ir.read()
                 if len(raw) > 2500:
                     img = Image.open(io.BytesIO(raw)).convert("RGBA")
+                    if looks_like_map_or_diagram(img):
+                        continue
                     img.save(out_path, "PNG")
                     return out_path
         except Exception:
@@ -142,13 +156,18 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
 
 def auto_fetch_image(query, out_path, fallback_query=None):
     """
-    Cutout-first subject fetcher:
+    Cutout-first subject fetcher with visual map-rejection guard:
       1. Direct transparent PNG from Wikimedia Commons (non-landmarks)
-      2. Project's imgsearch.py
+      2. Project's imgsearch.py (rejected if visual pixel check sees a map/diagram)
       3. Wikipedia pageimages photo fallback (maps/diagrams filtered out)
     """
     if os.path.exists(out_path) and os.path.getsize(out_path) > 2000:
-        return out_path
+        if not looks_like_map_or_diagram(out_path):
+            return out_path
+        try:
+            os.remove(out_path)
+        except Exception:
+            pass
 
     if _HAS_CUTOUT_ENGINE and query and not is_landmark_query(query):
         cut_hit = fetch_transparent_wikimedia_png(query, out_path, fallback_query=fallback_query)
@@ -164,6 +183,12 @@ def auto_fetch_image(query, out_path, fallback_query=None):
             ]:
                 res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=18)
                 if res.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 2000:
+                    if looks_like_map_or_diagram(out_path):
+                        try:
+                            os.remove(out_path)
+                        except Exception:
+                            pass
+                        break
                     return out_path
         except Exception:
             pass
@@ -183,9 +208,9 @@ def _is_transparent_cutout(img_rgba):
 def load_premium_element(path, side="left", query="", target_size=(460, 320)):
     """
     Prepare the subject visual in reference viral style:
-      - Uses versus_cutout.py (transparent PNG / offline floodfill / optional API)
+      - Uses versus_cutout.py (transparent PNG / AI cutout / offline floodfill)
         to render a floating white-outlined die-cut sticker directly over the map.
-      - Falls back to sleek floating sticker card for landmarks or complex scenes.
+      - Falls back to aspect-safe floating sticker card for landmarks or wide items.
     Returns (RGBA_Image, is_cutout_bool).
     """
     if not path or not os.path.exists(path):
@@ -824,11 +849,12 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     if not beats and data.get("scenes"):
         beats = _convert_plan_scenes_to_beats(data, side_labels)
 
+    has_whoosh = os.path.exists(WHOOSH_SFX) and os.path.getsize(WHOOSH_SFX) > 1000
     temp_dir = tempfile.mkdtemp(prefix="versus_")
     segment_files = []
     prev_side = None
 
-    print(f"[Versus Studio] Rendering {len(beats)} beats with cutout stickers + fly-over + retried TTS...")
+    print(f"[Versus Studio] Rendering {len(beats)} beats with AI cutout + map guard + whoosh SFX...")
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
         place_label = side_labels[0] if side == "left" else side_labels[1]
@@ -837,7 +863,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         img_path = b.get("image")
         query = b.get("image_query") or f"{title} {place_label}".strip()
         if not img_path or not os.path.exists(img_path):
-            auto_img = os.path.join(WORK_DIR, f"elem3_{abs(hash(query)) % 999999}.png")
+            auto_img = os.path.join(WORK_DIR, f"elem4_{abs(hash(query)) % 999999}.png")
             img_path = auto_fetch_image(query, auto_img, fallback_query=title)
         asset_img, is_cutout = load_premium_element(img_path, side=side, query=query)
         b["_asset"] = asset_img
@@ -849,6 +875,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         dur = get_audio_duration(audio_path, float(b.get("duration", 2.5)))
 
         seg_mp4 = os.path.join(temp_dir, f"seg_{idx}.mp4")
+        use_whoosh = has_whoosh and (idx == 0 or side != prev_side)
         cmd = [
             "ffmpeg", "-y",
             "-f", "rawvideo", "-vcodec", "rawvideo",
@@ -856,9 +883,34 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
             "-i", "-",
         ]
         if audio_path and os.path.exists(audio_path):
-            cmd += ["-i", audio_path, "-af", "apad", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
+            if use_whoosh:
+                cmd += [
+                    "-i", audio_path,
+                    "-i", WHOOSH_SFX,
+                    "-filter_complex",
+                    "[1:a]aresample=44100,apad[vo];"
+                    "[2:a]atrim=0:0.55,afade=t=out:st=0.28:d=0.27,volume=0.20,aresample=44100[sfx];"
+                    "[vo][sfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+                    "-map", "0:v", "-map", "[aout]",
+                    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest",
+                ]
+            else:
+                cmd += ["-i", audio_path, "-af", "apad", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
         else:
-            cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
+            if use_whoosh:
+                cmd += [
+                    "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+                    "-i", WHOOSH_SFX,
+                    "-filter_complex",
+                    "[1:a]aresample=44100[sil];"
+                    "[2:a]atrim=0:0.55,afade=t=out:st=0.28:d=0.27,volume=0.22,aresample=44100[sfx];"
+                    "[sil][sfx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+                    "-map", "0:v", "-map", "[aout]",
+                    "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest",
+                ]
+            else:
+                cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo", "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest"]
+
         cmd += [
             "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
             "-pix_fmt", "yuv420p", "-preset", "veryfast", seg_mp4,
@@ -884,7 +936,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         prev_side = side
         segment_files.append(seg_mp4)
         vis_tag = "CUTOUT" if (b["_asset"] is not None and is_cutout) else ("CARD" if b["_asset"] is not None else "NO-IMG")
-        has_aud = "VO" if (audio_path and os.path.exists(audio_path)) else "MUTE"
+        has_aud = "VO+SFX" if (audio_path and os.path.exists(audio_path) and use_whoosh) else ("VO" if (audio_path and os.path.exists(audio_path)) else "MUTE")
         print(f"  - Beat {idx + 1}/{len(beats)} [{side}] '{title}' ({vis_tag}, {has_aud}, {dur:.1f}s)")
 
     out_dir = os.path.dirname(os.path.abspath(output_mp4))
