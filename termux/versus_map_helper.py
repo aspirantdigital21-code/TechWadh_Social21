@@ -11,7 +11,8 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAP_CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
 os.makedirs(MAP_CACHE_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/2.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/2.1 (contact: local-render)"}
+TILE_SZ = 512
 
 
 def _slug(text):
@@ -51,7 +52,7 @@ def _extract_polygons(geojson):
 def _filter_main_cluster(polys):
     if len(polys) <= 1:
         return polys
-    # Find largest polygon by vertex count / spread to avoid antimeridian wrap (USA/Russia)
+
     def poly_span(ring):
         xs = [pt[0] for pt in ring]
         ys = [pt[1] for pt in ring]
@@ -78,7 +79,7 @@ def _query_nominatim(place_name):
     q = urllib.parse.quote(place_name.strip())
     url = (
         f"https://nominatim.openstreetmap.org/search?q={q}"
-        "&format=jsonv2&polygon_geojson=1&polygon_threshold=0.004"
+        "&format=jsonv2&polygon_geojson=1&polygon_threshold=0.003"
         "&addressdetails=1&limit=4"
     )
     raw = _fetch_bytes(url, timeout=12)
@@ -104,22 +105,21 @@ def _render_dark_grid(width, height):
 
 def _fetch_tile_background(cx, cy, zoom, width, height):
     n = 2 ** zoom
-    center_px = cx * n * 256.0
-    center_py = cy * n * 256.0
+    center_px = cx * n * TILE_SZ
+    center_py = cy * n * TILE_SZ
 
     left_px = center_px - width / 2.0
     top_px = center_py - height / 2.0
     right_px = center_px + width / 2.0
     bottom_px = center_py + height / 2.0
 
-    tx0 = int(math.floor(left_px / 256.0))
-    tx1 = int(math.floor(right_px / 256.0))
-    ty0 = int(math.floor(top_px / 256.0))
-    ty1 = int(math.floor(bottom_px / 256.0))
+    tx0 = int(math.floor(left_px / TILE_SZ))
+    tx1 = int(math.floor(right_px / TILE_SZ))
+    ty0 = int(math.floor(top_px / TILE_SZ))
+    ty1 = int(math.floor(bottom_px / TILE_SZ))
 
     canvas = _render_dark_grid(width, height)
-    # Limit tile count so it stays fast on mobile
-    if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 42:
+    if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 40:
         return canvas, center_px, center_py, n
 
     for tx in range(tx0, tx1 + 1):
@@ -127,11 +127,13 @@ def _fetch_tile_background(cx, cy, zoom, width, height):
             if ty < 0 or ty >= n:
                 continue
             tx_wrap = tx % n
-            url = f"https://basemaps.cartocdn.com/dark_all/{zoom}/{tx_wrap}/{ty}.png"
+            url = f"https://basemaps.cartocdn.com/dark_all/{zoom}/{tx_wrap}/{ty}@2x.png"
             try:
-                tile = Image.open(io.BytesIO(_fetch_bytes(url, timeout=6))).convert("RGB")
-                paste_x = int(round(tx * 256 - left_px))
-                paste_y = int(round(ty * 256 - top_px))
+                tile = Image.open(io.BytesIO(_fetch_bytes(url, timeout=8))).convert("RGB")
+                if tile.size != (TILE_SZ, TILE_SZ):
+                    tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.LANCZOS)
+                paste_x = int(round(tx * TILE_SZ - left_px))
+                paste_y = int(round(ty * TILE_SZ - top_px))
                 canvas.paste(tile, (paste_x, paste_y))
             except Exception:
                 pass
@@ -163,14 +165,15 @@ def build_flag_map_canvas(place_name, width=1080, height=1920):
         info = None
 
     if not info:
-        fallback = _render_dark_grid(width, height)
-        return fallback
+        return _render_dark_grid(width, height)
 
     polys = _filter_main_cluster(_extract_polygons(info.get("geojson")))
     addr = info.get("address") or {}
     cc = addr.get("country_code", "")
     is_country = info.get("addresstype") == "country" or (
-        info.get("class") == "boundary" and str(info.get("type")) == "administrative" and int(info.get("place_rank") or 99) <= 4
+        info.get("class") == "boundary"
+        and str(info.get("type")) == "administrative"
+        and int(info.get("place_rank") or 99) <= 4
     )
 
     if polys:
@@ -182,9 +185,8 @@ def build_flag_map_canvas(place_name, width=1080, height=1920):
         cx, cy = (min_x + max_x) / 2.0, (min_y + max_y) / 2.0
         span_x = max(1e-6, max_x - min_x)
         span_y = max(1e-6, max_y - min_y)
-        # Fit polygon into ~78% width and ~52% height of the vertical frame
-        zx = math.log2((width * 0.78) / (span_x * 256.0))
-        zy = math.log2((height * 0.52) / (span_y * 256.0))
+        zx = math.log2((width * 0.78) / (span_x * TILE_SZ))
+        zy = math.log2((height * 0.52) / (span_y * TILE_SZ))
         zoom = max(2, min(14, int(math.floor(min(zx, zy)))))
     else:
         cx, cy = _lonlat_to_mercator(float(info["lon"]), float(info["lat"]))
@@ -194,8 +196,7 @@ def build_flag_map_canvas(place_name, width=1080, height=1920):
     base, center_px, center_py, n = _fetch_tile_background(cx, cy, zoom, width, height)
     base_rgba = base.convert("RGBA")
 
-    # Darken map slightly for contrast with foreground cutouts & captions
-    shade = Image.new("RGBA", (width, height), (6, 10, 20, 95))
+    shade = Image.new("RGBA", (width, height), (6, 10, 20, 45))
     base_rgba = Image.alpha_composite(base_rgba, shade)
 
     if merc_polys:
@@ -208,18 +209,17 @@ def build_flag_map_canvas(place_name, width=1080, height=1920):
         for ring in merc_polys:
             pts = [
                 (
-                    (mx * n * 256.0 - center_px) + width / 2.0,
-                    (my * n * 256.0 - center_py) + height / 2.0,
+                    (mx * n * TILE_SZ - center_px) + width / 2.0,
+                    (my * n * TILE_SZ - center_py) + height / 2.0,
                 )
                 for mx, my in ring
             ]
             if len(pts) >= 3:
                 px_polys.append(pts)
                 mdraw.polygon(pts, fill=255)
-                gdraw.line(pts + [pts[0]], fill=(56, 189, 248, 240), width=10)
+                gdraw.line(pts + [pts[0]], fill=(56, 189, 248, 220), width=10)
 
-        # Fill polygon with country flag (for countries) or glowing cyan/amber tint (for cities/states)
-        fill_layer = Image.new("RGBA", (width, height), (56, 189, 248, 88))
+        applied_flag = False
         if is_country and cc:
             flag = _fetch_flag(cc)
             if flag:
@@ -227,11 +227,16 @@ def build_flag_map_canvas(place_name, width=1080, height=1920):
                 if bbox:
                     bw, bh = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
                     f_resized = flag.resize((bw, bh), Image.Resampling.LANCZOS)
-                    f_resized.putalpha(165)
                     fill_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
                     fill_layer.paste(f_resized, (bbox[0], bbox[1]))
+                    fill_layer.putalpha(mask.point(lambda p: int(p * 0.45)))
+                    applied_flag = True
 
-        base_rgba.paste(fill_layer, (0, 0), mask)
+        if not applied_flag:
+            fill_layer = Image.new("RGBA", (width, height), (56, 189, 248, 255))
+            fill_layer.putalpha(mask.point(lambda p: int(p * 0.22)))
+
+        base_rgba = Image.alpha_composite(base_rgba, fill_layer)
         blurred_glow = glow_layer.filter(ImageFilter.GaussianBlur(radius=10))
         base_rgba = Image.alpha_composite(base_rgba, blurred_glow)
 
@@ -239,7 +244,6 @@ def build_flag_map_canvas(place_name, width=1080, height=1920):
         for pts in px_polys:
             odraw.line(pts + [pts[0]], fill=(250, 204, 21, 255), width=4)
     else:
-        # Point-only fallback (radar pulse at center)
         pdraw = ImageDraw.Draw(base_rgba)
         cx_i, cy_i = width // 2, height // 2
         for r, a in [(140, 60), (90, 110), (45, 190)]:
