@@ -301,7 +301,7 @@ def main():
     if merged_aud.exists():
         cmd += ["-i", str(merged_aud), "-c:a", "copy", "-shortest"]
     cmd += [
-        "-c:v", "libx264", "-preset", "veryfast",
+        "-c:v", "libx264", "-profile:v", "main", "-level", "4.0", "-preset", "veryfast",
         "-b:v", "9M", "-maxrate", "12M", "-bufsize", "16M",
         "-pix_fmt", "yuv420p", "-movflags", "+faststart", str(out_mp4)
     ]
