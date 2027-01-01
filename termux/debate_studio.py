@@ -98,8 +98,8 @@ def render_debate_frame(theme: dict, active_speaker: str, speaker_a_name: str, s
                         caption: str, engine: str = "split_versus", phase: float = 0.0) -> Image.Image:
     img = Image.new("RGB", (W, H), theme["bg"])
     d = ImageDraw.Draw(img)
-    f_title = _load_font(34, bold=True)
-    f_name = _load_font(28, bold=True)
+    f_title = _load_font(34, bold=True, text=engine)
+    f_name = _load_font(28, bold=True, text=speaker_a_name + " " + speaker_b_name)
     f_cap = _load_font(32, bold=True, text=caption)
 
     # Top Header
@@ -118,7 +118,7 @@ def render_debate_frame(theme: dict, active_speaker: str, speaker_a_name: str, s
         d.rounded_rectangle(box, radius=28, fill=theme["card"], outline=outline, width=width)
         cx = (box[0] + box[2]) // 2
         d.ellipse([cx - 58, 275, cx + 58, 391], fill=accent if is_active else theme["bg"], outline=accent, width=4)
-        d.text((cx, 333), name[:1].upper(), fill=theme["bg"] if is_active else theme["fg"], font=_load_font(48, True), anchor="mm")
+        d.text((cx, 333), name[:1].upper(), fill=theme["bg"] if is_active else theme["fg"], font=_load_font(48, True, text=name[:1]), anchor="mm")
         d.text((cx, 440), name, fill=theme["fg"] if is_active else theme["muted"], font=f_name, anchor="mm")
         _draw_waveform(d, cx, 540, accent if is_active else theme["muted"], phase, is_active)
 
