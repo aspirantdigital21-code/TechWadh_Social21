@@ -4325,6 +4325,16 @@ function motionReview(p){
   }
 }
 function finishMotion(){
+  if(typeof isDebateStudioJob==="function"&&isDebateStudioJob(job)){
+    setBadge("MP4");phase("Debate Studio 1080p export");
+    var cmd="python "+JSON.stringify(termuxHome()+"/.newsreel/debate_studio.py")+" --job "+JSON.stringify(job);
+    var out=termuxRun(cmd,420000);
+    if(!files.exists(job+"/debate_final.mp4"))fail("Debate Studio render failed: "+String(out||"").slice(-200));
+    files.copy(job+"/debate_final.mp4",job+"/final.mp4");
+    job=titleFolder(job);storages.create("newsreel-v1").remove("pending");
+    media.scanFile(job+"/final.mp4");phase("Debate / Podcast MP4 ready");setBadge("DONE");completedActions(job);
+    return;
+  }
   setBadge("MP4");phase("Final Motion Graphics 1080p export");motionWait(false);
   var r=readJson(job+"/motion_layout.json",null);
   if(!r||r.renderer_version!=="5.2.0")fail("Missing Motion Graphics 5.2.0 render audit; check helpers.");
