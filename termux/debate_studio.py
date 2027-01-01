@@ -50,7 +50,21 @@ def resolve_speaker_voice(slot: str, gender: str = "male", controls: dict | None
         voice = DEFAULT_VOICES.get(prov, DEFAULT_VOICES["edge"]).get(gender, "hi-IN-MadhurNeural")
     return prov, voice
 
-def _load_font(size: int, bold: bool = False):
+def _has_devanagari(text: str) -> bool:
+    return any("\u0900" <= ch <= "\u097F" for ch in (text or ""))
+
+def _load_font(size: int, bold: bool = False, text: str = ""):
+    if _has_devanagari(text):
+        for path in [
+            "/system/fonts/NotoSansDevanagari-VF.ttf",
+            "/system/fonts/NotoSansDevanagariUI-VF.ttf",
+            "/system/fonts/MiSansDevanagariVF.ttf",
+        ]:
+            if os.path.exists(path):
+                try:
+                    return ImageFont.truetype(path, size)
+                except Exception:
+                    pass
     candidates = [
         "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans-Bold.ttf" if bold else "/data/data/com.termux/files/usr/share/fonts/TTF/DejaVuSans.ttf",
         "/system/fonts/Roboto-Bold.ttf" if bold else "/system/fonts/Roboto-Regular.ttf",
@@ -86,7 +100,7 @@ def render_debate_frame(theme: dict, active_speaker: str, speaker_a_name: str, s
     d = ImageDraw.Draw(img)
     f_title = _load_font(34, bold=True)
     f_name = _load_font(28, bold=True)
-    f_cap = _load_font(32, bold=True)
+    f_cap = _load_font(32, bold=True, text=caption)
 
     # Top Header
     d.rounded_rectangle([40, 60, W - 40, 130], radius=18, fill=theme["card"])
