@@ -59,6 +59,7 @@ function planPrompt(body, tag) {
   if(typeof isDocStudioJob==='function'&&isDocStudioJob(job))return docStudioPrompt(body,tag);
   if(typeof isUiStudioJob==='function'&&isUiStudioJob(job))return uiStudioPrompt(body,tag);
   if(typeof isCreativeJob==='function'&&isCreativeJob(job))return creativeScriptPrompt(body,tag);
+  if(typeof isVersusStudioJob==='function'&&isVersusStudioJob(job))return versusStudioPrompt(body,tag);
   if(typeof isMotionJob==='function'&&isMotionJob(job))return motionPrompt(body,tag);
   var len = lengthCfg() || LENGTHS[1];
   var topicFile = job + "/topic.txt";
