@@ -293,5 +293,22 @@ if __name__ == "__main__":
         ]
         res = render_debate_video(demo_turns, Path("/sdcard/Movies/NewsReel/debate_demo.mp4"))
         print("DEMO RENDERED:", res)
+    elif "--job" in sys.argv:
+        idx = sys.argv.index("--job")
+        job_dir = Path(sys.argv[idx + 1])
+        turns = []
+        for i in range(1, 30):
+            tfile = job_dir / f"s{i:02d}.tts.txt"
+            if tfile.exists():
+                turns.append({
+                    "speaker": "a" if i % 2 == 1 else "b",
+                    "text": tfile.read_text(encoding="utf-8").strip(),
+                    "engine": ENGINES[(i - 1) % len(ENGINES)],
+                })
+        if not turns:
+            print("ERR: no sXX.tts.txt turns found in", job_dir)
+            sys.exit(1)
+        res = render_debate_video(turns, job_dir / "debate_final.mp4")
+        print("JOB RENDERED:", json.dumps(res))
     else:
         self_test()
