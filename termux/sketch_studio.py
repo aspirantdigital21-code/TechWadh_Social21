@@ -53,6 +53,18 @@ LANCZOS = getattr(Image, "Resampling", Image).LANCZOS
 # Easing & math helpers
 # ---------------------------------------------------------------------------
 
+
+def _load_manual_controls(mode_key: str = "sketch_studio") -> dict:
+    try:
+        p = Path("/sdcard/Movies/NewsReel/assets/mode_controls.json")
+        if p.exists():
+            data = read_json(p, {}) or {}
+            c = data.get(mode_key) or {}
+            return {k: v for k, v in c.items() if v and str(v).lower() != "auto"}
+    except Exception:
+        pass
+    return {}
+
 def clamp(x: float, lo: float = 0.0, hi: float = 1.0) -> float:
     return lo if x < lo else (hi if x > hi else x)
 
