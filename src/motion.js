@@ -86,9 +86,8 @@ function motionReview(p){
 function finishMotion(){
   if(typeof isDebateStudioJob==="function"&&isDebateStudioJob(job)){
     setBadge("MP4");phase("Debate Studio 1080p export");
-    var cmd="python "+JSON.stringify("/data/data/com.termux/files/home/.newsreel/debate_studio.py")+" --job "+JSON.stringify(job);
-    var out=termuxRun(cmd,420000);
-    if(!files.exists(job+"/debate_final.mp4"))fail("Debate Studio render failed: "+String(out||"").slice(-200));
+    invoke("python",[C.home+"/.newsreel/debate_studio.py","--job",job]);
+    if(!files.exists(job+"/debate_final.mp4"))fail("Debate Studio render failed — debate_final.mp4 missing");
     files.copy(job+"/debate_final.mp4",job+"/final.mp4");
     job=titleFolder(job);storages.create("newsreel-v1").remove("pending");
     media.scanFile(job+"/final.mp4");phase("Debate / Podcast MP4 ready");setBadge("DONE");completedActions(job);
