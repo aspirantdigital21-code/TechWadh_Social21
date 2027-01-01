@@ -5,6 +5,30 @@
 var MODE_ENGINES_CFG = C.root + "/assets/mode_engines.json";
 
 var MODE_ENGINES = {
+  sketch_studio: {
+    name: "Minimal Sketch / Chalkboard 1.0",
+    presets: [
+      { label: "Dan Koe Frameworks (Hook, Stickman, Flywheel, Iceberg, Curve, CTA)", ids: ["sketch_hook","stickman_journey","flywheel_loop","iceberg_depth","growth_curve","sketch_cta"] },
+      { label: "Mental Models & Matrix (Hook, Quadrant, Pyramid, Mindmap, Equation, CTA)", ids: ["sketch_hook","quadrant_matrix","pyramid_hierarchy","mindmap_hub","equation_formula","sketch_cta"] },
+      { label: "Action & Comparison (Hook, Versus, Funnel, Ladder, Checklist, CTA)", ids: ["sketch_hook","versus_chalk","funnel_filter","step_ladder","notebook_list","sketch_cta"] }
+    ],
+    items: [
+      { id: "sketch_hook", label: "Sketch Hook — Giant thesis + hand-circled focal word + sparks" },
+      { id: "stickman_journey", label: "Stickman Journey — Stuck -> Bridge -> Freedom stick-figure" },
+      { id: "flywheel_loop", label: "Flywheel Loop — 3-node compounding circular flywheel" },
+      { id: "iceberg_depth", label: "Iceberg Depth — Waterline + visible tip vs 3 hidden layers" },
+      { id: "pyramid_hierarchy", label: "Pyramid Hierarchy — 3-tier stacked chalk mastery pyramid" },
+      { id: "quadrant_matrix", label: "Quadrant Matrix — 2x2 X/Y matrix with circled winning zone" },
+      { id: "versus_chalk", label: "Versus Chalk — Split board: crossed-out Old Way vs New Way" },
+      { id: "mindmap_hub", label: "Mindmap Hub — Central hub circle + 4 radiating branches" },
+      { id: "equation_formula", label: "Equation Formula — Visual chalk formula A + B = PAYOFF" },
+      { id: "growth_curve", label: "Growth Curve — X/Y axes + exponential hockey-stick curve" },
+      { id: "funnel_filter", label: "Funnel Filter — 3-stage funnel narrowing noise -> signal" },
+      { id: "step_ladder", label: "Step Ladder — Ascending 4-step staircase + climbing stickman" },
+      { id: "notebook_list", label: "Notebook List — Minimalist hand-checked action checklist" },
+      { id: "sketch_cta", label: "Sketch CTA — Double-framed manifesto + circled keyword" }
+    ]
+  },
   doc_studio: {
     name: "Documentary Evidence Board",
     presets: [

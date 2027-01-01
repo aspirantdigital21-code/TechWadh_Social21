@@ -6,7 +6,7 @@ root="/sdcard/Movies/NewsReel"
 [ -f "$root/.ready" ] || { echo "First installation: bash install.sh"; exit 1; }
 command -v python >/dev/null; command -v ffmpeg >/dev/null; command -v ffprobe >/dev/null
 # If a helper is still running, leave files untouched.
-if command -v pgrep >/dev/null && pgrep -f '[/]\.newsreel/(render|commentary|creator|ref_video|tts|image_frame|imgsearch|fetch|studio|motion|creative|adaptive|ui_studio|doc_studio)\.py' >/dev/null; then
+if command -v pgrep >/dev/null && pgrep -f '[/]\.newsreel/(render|commentary|creator|ref_video|tts|image_frame|imgsearch|fetch|studio|motion|creative|adaptive|ui_studio|doc_studio|sketch_studio)\.py' >/dev/null; then
   echo "InfoReel helper still running. Let export finish, stop AutoJs6 and retry."
   exit 1
 fi
@@ -24,9 +24,9 @@ done
 python -m py_compile "$dest"/*.py
 printf "5.1.8\n" > "$root/.studio_version.new"
 mv -f "$root/.studio_version.new" "$root/.studio_version"
-# Motion Studio, Viral UI Studio & Documentary Studio use Pillow.
+# Motion Studio, Viral UI Studio, Documentary Studio & Minimal Sketch Studio use Pillow.
 if ! python -c "from PIL import Image, ImageDraw, ImageFont" 2>/dev/null; then
-  echo "Installing optional Pillow for Motion, Viral UI & Documentary Studio..."
+  echo "Installing optional Pillow for Motion, Viral UI, Documentary & Sketch Studio..."
   pkg install -y python-pillow || python -m pip install Pillow || true
 fi
 if python -c "from PIL import Image, ImageDraw, ImageFont" 2>/dev/null; then
@@ -43,9 +43,14 @@ if python -c "from PIL import Image, ImageDraw, ImageFont" 2>/dev/null; then
     mv -f "$root/.doc_studio_version.new" "$root/.doc_studio_version"
     echo "DOCUMENTARY EVIDENCE BOARD READY: $docv"
   fi
+  if skv=$(python "$dest/sketch_studio.py" --probe 2>/dev/null); then
+    printf "%s\n" "$skv" > "$root/.sketch_studio_version.new"
+    mv -f "$root/.sketch_studio_version.new" "$root/.sketch_studio_version"
+    echo "MINIMAL SKETCH STUDIO READY: $skv"
+  fi
 else
-  rm -f "$root/.motion_version" "$root/.ui_studio_version" "$root/.doc_studio_version"
-  echo "Motion / UI / Documentary Studio not ready: Pillow missing. Existing 5.1.8 workflows remain ready."
+  rm -f "$root/.motion_version" "$root/.ui_studio_version" "$root/.doc_studio_version" "$root/.sketch_studio_version"
+  echo "Motion / UI / Documentary / Sketch Studio not ready: Pillow missing. Existing 5.1.8 workflows remain ready."
 fi
 echo "INFOREEL 5.1.8 PREMIUM STUDIO 3.0 READY (compatibility renderer)"
 echo "Previous helpers backed up to $backup"
