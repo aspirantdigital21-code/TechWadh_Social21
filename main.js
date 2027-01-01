@@ -970,9 +970,9 @@ function configureNewJob(motion){
       {id:"provider", label:"Provider: "+PROVIDERS[cfg.provider].name}
     ];
     if(modeKey&&typeof MODE_ENGINES==="object"&&MODE_ENGINES[modeKey]){
-      rows.push({id:"engines", label:"🎛  Engines: "+modeEnginesSummary(modeKey)});
+      rows.push({id:"engines", label:"🎛  Engines: "+modeEnginesSummary(modeKey) + (typeof modeControlsSummary==="function" && modeControlsSummary(modeKey)!=="Auto (All)" ? " · " + modeControlsSummary(modeKey) : "")});
     }
-    rows.push({id:"visuals", label:creative?"Art direction: "+(cfg.creative_method==="api"?"Gemini API":"Selected AI app"):motion?"Themes: Automatic (anti-repeat)":"Images: "+image.mode});
+    rows.push({id:"visuals", label:creative?"Art direction: "+(cfg.creative_method==="api"?"Gemini API":"Selected AI app"):motion?("Controls: "+(typeof modeControlsSummary==="function"?modeControlsSummary(modeKey):"Auto (All)")):"Images: "+image.mode});
     rows.push({id:"voice", label:"Voice: "+voice.engine+" · "+(voice.engine==="sarvam"?voice.sarvam_speaker:voice.engine==="edge"?voice.edge_voice:voice.engine==="elevenlabs"?voice.elevenlabs_voice:"Android Hindi")+" · "+voice.voice_speed+"×"});
     rows.push({id:"ref", label:creative?(adaptive?"Media: "+(cfg.adaptive_media?"AI illustrations allowed":"Vector only")+" · ":"")+"Audio assets: "+(cfg.creative_bgm?"BGM on":"BGM off")+" / "+(cfg.creative_sfx?"SFX on":"SFX off"):motion?"Reference: off (animated graphics)":"Reference: "+cfg.reference_mode});
     rows.push({id:"window", label:"Provider window: "+(cfg.provider_window==="floating"?"Automatic floating":"Normal/full screen")});
