@@ -13,23 +13,38 @@ MODEL_DIR = os.path.join(BASE_DIR, "_versus_cache", "models")
 os.makedirs(CACHE_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/4.4 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/5.0 (contact: local-render)"}
 _LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
+_BICUBIC = getattr(getattr(Image, "Resampling", Image), "BICUBIC")
 _U2NETP_SESSION = None
 _U2NETP_FAILED = False
 
 LANDMARK_KEYWORDS = (
     "taj mahal", "mount fuji", "fuji", "temple", "palace", "fort",
-    "city", "skyline", "mountain", "beach", "bridge", "tower", "gate",
-    "statue", "monument", "valley", "waterfall", "lake", "river",
-    "gateway of india", "red fort", "qutub minar", "burj khalifa",
-    "eiffel", "shibuya", "tokyo tower", "darwaza", "mahal",
+    "city", "skyline", "mountain", "beach", "beaches", "bridge", "tower", "gate",
+    "statue", "monument", "valley", "waterfall", "lake", "river", "coast", "sunset",
+    "gateway of india", "red fort", "qutub minar", "burj khalifa", "manali", "spiti",
+    "baga", "palolem", "snow", "hill", "hills", "himalaya", "nightlife", "club",
+    "eiffel", "shibuya", "tokyo tower", "darwaza", "mahal", "trek", "trekking",
 )
 
 WIDE_OBJECT_KEYWORDS = (
     "rupee", "yen", "dollar", "euro", "pound", "note", "banknote",
     "currency", "bill", "train", "shinkansen", "vande bharat", "express",
-    "car", "sedan", "suv", "bike", "motorcycle", "scooter",
+    "car", "sedan", "suv", "bike", "motorcycle", "scooter", "scooty",
+)
+
+PERSON_QUERY_KEYWORDS = (
+    "actor", "actress", "cricketer", "singer", "leader", "pm", "president",
+    "founder", "ceo", "king", "queen", "hero", "player", "star", "bollywood",
+    "khan", "kohli", "dhoni", "modi", "sachin", "amitabh", "shah rukh",
+)
+
+BIO_REJECT_WORDS = (
+    "born ", "politician", "actor", "actress", "cricketer", "singer", "minister",
+    "member of", "player", "author", "journalist", "portrait", "headshot",
+    "chief minister", "indian film", "film director", "businessman", "footballer",
+    "musician", "comedian", "youtuber", "influencer", "legislator",
 )
 
 BAD_IMG_WORDS = (
@@ -38,7 +53,15 @@ BAD_IMG_WORDS = (
     "seal_of_", "location_", ".svg", "network_map", "system_map",
     "blank_map", "atlas", "infographic", "wikimedia-logo", "commons-logo",
     "shinkansen_map", "kyushu_shinkansen", "route", "corridor", "network",
-    "schematic", "plan_of_", "layout_of_",
+    "schematic", "plan_of_", "layout_of_", "expo", "stall", "booth",
+    "showroom_interior", "parking_lot", "office_building", "headquarters",
+)
+
+FILLER_QUERY_WORDS = (
+    "transparent", "png", "cutout", "vector", "icon", "isolated", "photo",
+    "image", "modern", "close", "up", "famous", "popular", "best", "top",
+    "rented", "rental", "local", "traditional", "authentic", "indian", "japanese",
+    "goan", "himachali", "street", "style", "vibe", "vibes", "dream",
 )
 
 
@@ -57,13 +80,35 @@ def is_wide_object_query(query):
     return any(k in q for k in WIDE_OBJECT_KEYWORDS)
 
 
+def is_person_query(query):
+    q = str(query or "").lower()
+    return any(k in q for k in PERSON_QUERY_KEYWORDS)
+
+
+def is_rejected_biography(title, description, query):
+    """Prevent food/vehicle queries (like 'Siddu') from matching human biographies."""
+    if is_person_query(query):
+        return False
+    blob = f"{title or ''} {description or ''}".lower()
+    return any(k in blob for k in BIO_REJECT_WORDS)
+
+
+def strip_to_object_nouns(query, strip_places=None):
+    """Strip places/filler adjectives so Wikimedia Commons PNG search hits real cutouts."""
+    q = str(query or "")
+    if strip_places:
+        for pl in strip_places:
+            pl_s = str(pl or "").strip()
+            if pl_s:
+                q = re.sub(re.escape(pl_s), " ", q, flags=re.IGNORECASE)
+    for w in FILLER_QUERY_WORDS:
+        q = re.sub(rf"\b{re.escape(w)}\b", " ", q, flags=re.IGNORECASE)
+    q = re.sub(r"[^A-Za-z0-9\s\-]", " ", q)
+    return re.sub(r"\s+", " ", q).strip()
+
+
 def looks_like_map_or_diagram(img_or_path):
-    """
-    Visual pixel heuristic to reject flat-colored route maps / diagrams
-    (e.g. Kyushu Shinkansen map) even when filename has no 'map' word.
-    Checks for flat pastel ocean-blue in BOTH top and bottom halves so real
-    outdoor sky photos are never falsely rejected.
-    """
+    """Visual pixel heuristic to reject flat-colored route maps / diagrams."""
     try:
         img = Image.open(img_or_path) if isinstance(img_or_path, str) else img_or_path
         small = img.convert("RGB").resize((96, 96), Image.Resampling.BILINEAR)
@@ -78,13 +123,11 @@ def looks_like_map_or_diagram(img_or_path):
         for y in range(96):
             for x in range(96):
                 r, g, b = px[x, y]
-                # Flat cartographic ocean blue/cyan
                 if 145 <= r <= 230 and 185 <= g <= 248 and 205 <= b <= 255 and (b - r) >= 14:
                     if y < 48:
                         top_ocean += 1
                     else:
                         bot_ocean += 1
-                # Flat cartographic light gray / beige landmass
                 elif 205 <= r <= 248 and 205 <= g <= 248 and 195 <= b <= 245 and max(r, g, b) - min(r, g, b) <= 22:
                     flat_land += 1
 
@@ -93,7 +136,6 @@ def looks_like_map_or_diagram(img_or_path):
         ocean_ratio = (top_ocean + bot_ocean) / float(total)
         land_ratio = flat_land / float(total)
 
-        # Route maps have flat ocean in both halves + flat gray/beige land
         if top_ratio > 0.14 and bot_ratio > 0.14 and (ocean_ratio + land_ratio) > 0.62:
             return True
         if ocean_ratio > 0.38 and bot_ratio > 0.25 and (ocean_ratio + land_ratio) > 0.72:
@@ -129,40 +171,43 @@ def has_real_transparency(img):
     return 0.08 <= ratio <= 0.92
 
 
-def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None):
+def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_places=None):
     """
     Search Wikimedia Commons directly for real transparent PNG cutouts
-    (zero extra CPU on Termux). Returns out_path if a clean cutout PNG is found.
+    using stripped object nouns for much higher hit rate.
     """
-    queries = []
+    candidates = []
     for raw_q in (query, fallback_query):
-        cq = re.sub(
-            r"\b(transparent|png|cutout|vector|icon|isolated|photo|image|modern|close\s*up)\b",
-            "",
-            str(raw_q or ""),
-            flags=re.IGNORECASE,
-        ).strip()
-        if cq and cq not in queries:
-            queries.append(cq)
+        if not raw_q:
+            continue
+        nouns = strip_to_object_nouns(raw_q, strip_places=strip_places)
+        if nouns and nouns not in candidates:
+            candidates.append(nouns)
+        # Also try last 2 object words (e.g. 'Honda Activa scooter' -> 'Activa scooter')
+        parts = nouns.split()
+        if len(parts) > 2:
+            short_q = " ".join(parts[-2:])
+            if short_q not in candidates:
+                candidates.append(short_q)
 
-    for clean_q in queries:
+    for clean_q in candidates:
         if is_landmark_query(clean_q):
             continue
         try:
-            enc = urllib.parse.quote(f"{clean_q} png")
+            enc = urllib.parse.quote(f"{clean_q} filetype:bitmap")
             url = (
                 "https://commons.wikimedia.org/w/api.php?action=query&format=json"
-                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=8"
+                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=10"
                 "&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=720"
             )
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=9) as resp:
+            with urllib.request.urlopen(req, timeout=8) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             pages = (data.get("query") or {}).get("pages") or {}
             sorted_pages = sorted(pages.values(), key=lambda p: p.get("index", 99))
             for p in sorted_pages:
                 title = str(p.get("title") or "")
-                if is_bad_thumbnail(title):
+                if is_bad_thumbnail(title) or is_rejected_biography(title, "", query):
                     continue
                 infos = p.get("imageinfo") or []
                 if not infos:
@@ -175,7 +220,7 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None):
                 if not img_url or is_bad_thumbnail(img_url):
                     continue
                 ireq = urllib.request.Request(img_url, headers=HEADERS)
-                with urllib.request.urlopen(ireq, timeout=10) as ir:
+                with urllib.request.urlopen(ireq, timeout=9) as ir:
                     raw = ir.read()
                 if len(raw) < 2500:
                     continue
@@ -195,11 +240,83 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None):
     return None
 
 
+def fetch_commons_scored_photo(query, out_path, fallback_query=None):
+    """
+    High-precision Wikimedia Commons photo search with token relevance scoring
+    and strict map/biography/expo rejection.
+    """
+    queries = []
+    for raw_q in (query, fallback_query):
+        cq = re.sub(
+            r"\b(transparent|png|cutout|vector|icon|isolated)\b",
+            "",
+            str(raw_q or ""),
+            flags=re.IGNORECASE,
+        ).strip()
+        if cq and cq not in queries:
+            queries.append(cq)
+
+    for clean_q in queries:
+        q_tokens = {w for w in re.findall(r"[a-z0-9]+", clean_q.lower()) if len(w) >= 3}
+        try:
+            enc = urllib.parse.quote(clean_q)
+            url = (
+                "https://commons.wikimedia.org/w/api.php?action=query&format=json"
+                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=10"
+                "&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=800"
+            )
+            req = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(req, timeout=9) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            pages = (data.get("query") or {}).get("pages") or {}
+            scored = []
+            for p in pages.values():
+                title = str(p.get("title") or "")
+                if is_bad_thumbnail(title) or is_rejected_biography(title, "", clean_q):
+                    continue
+                infos = p.get("imageinfo") or []
+                if not infos:
+                    continue
+                info = infos[0]
+                mime = str(info.get("mime") or "").lower()
+                if not ("jpeg" in mime or "jpg" in mime or "png" in mime or "webp" in mime):
+                    continue
+                t_low = title.lower()
+                hits = sum(1 for tok in q_tokens if tok in t_low)
+                # Prefer landscape/square clean photos over tiny icons
+                w = int(info.get("width") or 0)
+                h = int(info.get("height") or 0)
+                if w < 300 or h < 200:
+                    continue
+                score = hits * 10 - int(p.get("index", 10))
+                if "png" in mime:
+                    score += 2
+                scored.append((score, info, title))
+
+            scored.sort(key=lambda x: x[0], reverse=True)
+            for _score, info, _title in scored[:5]:
+                img_url = info.get("thumburl") or info.get("url")
+                if not img_url or is_bad_thumbnail(img_url):
+                    continue
+                try:
+                    ireq = urllib.request.Request(img_url, headers=HEADERS)
+                    with urllib.request.urlopen(ireq, timeout=10) as ir:
+                        raw = ir.read()
+                    if len(raw) < 3500:
+                        continue
+                    img = Image.open(io.BytesIO(raw)).convert("RGBA")
+                    if looks_like_map_or_diagram(img):
+                        continue
+                    img.save(out_path, "PNG")
+                    return out_path
+                except Exception:
+                    continue
+        except Exception:
+            continue
+    return None
+
+
 def _get_u2netp_session():
-    """
-    Lazy-load lightweight u2netp.onnx (~4.7MB) ONLY if onnxruntime + numpy
-    are installed in Termux. Completely optional and gracefully skipped otherwise.
-    """
     global _U2NETP_SESSION, _U2NETP_FAILED
     if _U2NETP_SESSION is not None:
         return _U2NETP_SESSION
@@ -247,7 +364,6 @@ def _get_u2netp_session():
 
 
 def remove_bg_local_onnx(img):
-    """Run local 4.7MB u2netp.onnx cutout if onnxruntime + numpy are available."""
     sess = _get_u2netp_session()
     if sess is None:
         return None
@@ -272,7 +388,6 @@ def remove_bg_local_onnx(img):
         norm = (pred - p_min) / (p_max - p_min)
         mask_arr = (norm * 255.0).clip(0, 255).astype(np.uint8)
         mask = Image.fromarray(mask_arr, mode="L").resize((orig_w, orig_h), _LANCZOS)
-        # Clean crisp foreground matte
         mask = mask.point(lambda p: 0 if p < 45 else (255 if p > 185 else int((p - 45) * 255 / 140)))
 
         rgba = rgb.convert("RGBA")
@@ -282,11 +397,52 @@ def remove_bg_local_onnx(img):
         return None
 
 
+def remove_bg_local_grabcut(img):
+    """
+    Fast offline OpenCV GrabCut center-subject segmentation (if cv2 + numpy installed).
+    Only accepts clean cutouts where 18%–82% of the frame is foreground.
+    """
+    try:
+        import cv2
+        import numpy as np
+    except Exception:
+        return None
+
+    try:
+        rgb = img.convert("RGB")
+        orig_w, orig_h = rgb.size
+        work = rgb.copy()
+        work.thumbnail((420, 420), _LANCZOS)
+        w, h = work.size
+        if w < 64 or h < 64:
+            return None
+
+        bgr = cv2.cvtColor(np.asarray(work), cv2.COLOR_RGB2BGR)
+        mask = np.zeros((h, w), np.uint8)
+        bgd_model = np.zeros((1, 65), np.float64)
+        fgd_model = np.zeros((1, 65), np.float64)
+        rect = (int(w * 0.08), int(h * 0.08), int(w * 0.84), int(h * 0.84))
+        cv2.grabCut(bgr, mask, rect, bgd_model, fgd_model, 3, cv2.GC_INIT_WITH_RECT)
+
+        fg_mask = np.where((mask == 2) | (mask == 0), 0, 255).astype("uint8")
+        fg_ratio = float(np.count_nonzero(fg_mask)) / float(w * h)
+        if not (0.18 <= fg_ratio <= 0.78):
+            return None
+
+        # Morphological smooth + resize to original
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
+        fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_CLOSE, kernel)
+        fg_mask = cv2.GaussianBlur(fg_mask, (5, 5), 0)
+
+        alpha = Image.fromarray(fg_mask, mode="L").resize((orig_w, orig_h), _LANCZOS)
+        rgba = rgb.convert("RGBA")
+        rgba.putalpha(alpha)
+        return rgba if has_real_transparency(rgba) else None
+    except Exception:
+        return None
+
+
 def remove_bg_via_hf_space(img_bytes):
-    """
-    Free cloud AI background removal via public Gradio HuggingFace Spaces
-    (zero API key, zero phone CPU). Gracefully returns None on timeout/rate-limit.
-    """
     if os.environ.get("VERSUS_DISABLE_CLOUD_CUTOUT", "").strip() == "1":
         return None
 
@@ -298,7 +454,6 @@ def remove_bg_via_hf_space(img_bytes):
 
     for base_url, api_name in spaces:
         try:
-            # 1. Upload image to Gradio /gradio_api/upload (or /upload)
             body = (
                 f"--{boundary}\r\n"
                 'Content-Disposition: form-data; name="files"; filename="subject.png"\r\n'
@@ -318,7 +473,7 @@ def remove_bg_via_hf_space(img_bytes):
                         },
                         method="POST",
                     )
-                    with urllib.request.urlopen(req, timeout=10) as resp:
+                    with urllib.request.urlopen(req, timeout=8) as resp:
                         up = json.loads(resp.read().decode("utf-8"))
                     if isinstance(up, list) and up:
                         uploaded_path = up[0]
@@ -330,7 +485,6 @@ def remove_bg_via_hf_space(img_bytes):
             if not uploaded_path:
                 continue
 
-            # 2. Trigger Gradio call endpoint
             payload = json.dumps({
                 "data": [{"path": uploaded_path, "meta": {"_type": "gradio.FileData"}}]
             }).encode("utf-8")
@@ -340,19 +494,18 @@ def remove_bg_via_hf_space(img_bytes):
                 headers={**HEADERS, "Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(call_req, timeout=10) as resp:
+            with urllib.request.urlopen(call_req, timeout=8) as resp:
                 call_res = json.loads(resp.read().decode("utf-8"))
             event_id = call_res.get("event_id")
             if not event_id:
                 continue
 
-            # 3. Read SSE result stream for output PNG URL
             sse_req = urllib.request.Request(
                 f"{base_url}{api_prefix}/call/{api_name}/{event_id}",
                 headers=HEADERS,
             )
             out_url = None
-            with urllib.request.urlopen(sse_req, timeout=16) as resp:
+            with urllib.request.urlopen(sse_req, timeout=14) as resp:
                 raw_sse = resp.read().decode("utf-8", errors="ignore")
             for line in raw_sse.splitlines():
                 if not line.startswith("data:"):
@@ -379,7 +532,7 @@ def remove_bg_via_hf_space(img_bytes):
                 continue
 
             dl_req = urllib.request.Request(out_url, headers=HEADERS)
-            with urllib.request.urlopen(dl_req, timeout=12) as ir:
+            with urllib.request.urlopen(dl_req, timeout=10) as ir:
                 out_img = Image.open(io.BytesIO(ir.read())).convert("RGBA")
             if has_real_transparency(out_img):
                 return out_img
@@ -389,10 +542,6 @@ def remove_bg_via_hf_space(img_bytes):
 
 
 def remove_plain_bg_offline(img, thresh=34):
-    """
-    Fast C-level Pillow floodfill from all 4 corners for studio/white-bg photos
-    (currency notes, cars, bikes, products). Zero ML / zero RAM spike on Termux.
-    """
     rgba = img.convert("RGBA")
     w, h = rgba.size
     if w < 32 or h < 32:
@@ -433,7 +582,6 @@ def remove_plain_bg_offline(img, thresh=34):
 
 
 def remove_bg_via_api(img_bytes):
-    """Optional cloud cutout via remove.bg if REMOVE_BG_API_KEY env var is set."""
     api_key = os.environ.get("REMOVE_BG_API_KEY", "").strip()
     if not api_key:
         return None
@@ -463,11 +611,14 @@ def remove_bg_via_api(img_bytes):
         return None
 
 
-def make_sticker_cutout(img, max_size=(540, 400), outline_px=9, shadow_blur=14):
-    """
-    Convert a transparent cutout into a viral Reels-style die-cut sticker:
-    tight crop + crisp white sticker outline + deep soft 3D drop shadow.
-    """
+def _apply_collage_tilt(rgba, side="left"):
+    """Subtle alternating Reels collage tilt (-2.4 deg left / +2.4 deg right)."""
+    angle = -2.4 if side == "left" else 2.4
+    return rgba.rotate(angle, resample=_BICUBIC, expand=True)
+
+
+def make_sticker_cutout(img, side="left", max_size=(620, 440), outline_px=10, shadow_blur=14):
+    """Viral Reels die-cut sticker: big hero size + crisp white outline + 3D shadow + subtle tilt."""
     rgba = img.convert("RGBA")
     bbox = rgba.getbbox()
     if bbox:
@@ -488,30 +639,25 @@ def make_sticker_cutout(img, max_size=(540, 400), outline_px=9, shadow_blur=14):
     outline = Image.new("RGBA", (cw, ch), (255, 255, 255, 255))
     outline.putalpha(dilated)
 
-    shadow = Image.new("RGBA", (cw, ch), (0, 0, 0, 175))
+    shadow = Image.new("RGBA", (cw, ch), (0, 0, 0, 180))
     shadow_alpha = dilated.filter(ImageFilter.GaussianBlur(radius=shadow_blur))
     shadow.putalpha(shadow_alpha)
 
     out = Image.new("RGBA", (cw, ch), (0, 0, 0, 0))
-    out.alpha_composite(shadow, (0, 12))
+    out.alpha_composite(shadow, (0, 14))
     out.alpha_composite(outline, (0, 0))
     out.alpha_composite(canvas, (0, 0))
-    return out
+    return _apply_collage_tilt(out, side=side)
 
 
-def make_floating_sticker_card(img, side="left", query="", target_size=(460, 320)):
-    """
-    Aspect-safe floating sticker card:
-      - Wide objects / banknotes (aspect >= 1.72 or currency/train/car queries)
-        use ImageOps.contain so edges (e.g. 500 Rupee / 10000 Yen notes) NEVER crop.
-      - Standard photos / landmarks use sleek rounded editorial framing.
-    """
+def make_floating_sticker_card(img, side="left", query="", target_size=(540, 360)):
+    """Aspect-safe, larger tilted collage sticker card (never crops banknotes/wide objects)."""
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     rgb = img.convert("RGB")
     aspect = rgb.width / float(max(1, rgb.height))
 
     if aspect >= 1.72 or is_wide_object_query(query):
-        photo = ImageOps.contain(rgb, (540, 320), _LANCZOS).convert("RGBA")
+        photo = ImageOps.contain(rgb, (580, 340), _LANCZOS).convert("RGBA")
         cw, ch = photo.size
         radius = 18
     else:
@@ -528,7 +674,7 @@ def make_floating_sticker_card(img, side="left", query="", target_size=(460, 320
 
     sh = Image.new("L", (cw + pad * 2, ch + pad * 2), 0)
     ImageDraw.Draw(sh).rounded_rectangle(
-        [pad, pad + 14, pad + cw, pad + ch + 14], radius=radius, fill=205
+        [pad, pad + 14, pad + cw, pad + ch + 14], radius=radius, fill=210
     )
     sh = sh.filter(ImageFilter.GaussianBlur(radius=16))
     sh_layer = Image.new("RGBA", canvas.size, (0, 0, 0, 255))
@@ -539,7 +685,7 @@ def make_floating_sticker_card(img, side="left", query="", target_size=(460, 320
     ImageDraw.Draw(glow).rounded_rectangle(
         [pad - 4, pad - 4, pad + cw + 4, pad + ch + 4],
         radius=radius + 4,
-        outline=(*accent, 190),
+        outline=(*accent, 195),
         width=6,
     )
     glow = glow.filter(ImageFilter.GaussianBlur(radius=5))
@@ -549,23 +695,24 @@ def make_floating_sticker_card(img, side="left", query="", target_size=(460, 320
     ImageDraw.Draw(canvas).rounded_rectangle(
         [pad, pad, pad + cw, pad + ch],
         radius=radius,
-        outline=(255, 255, 255, 245),
+        outline=(255, 255, 255, 248),
         width=6,
     )
-    return canvas
+    return _apply_collage_tilt(canvas, side=side)
 
 
-def prepare_versus_subject(image_path, query="", side="left", max_size=(540, 400)):
+def prepare_versus_subject(image_path, query="", side="left", max_size=(620, 440)):
     """
     Main entry point returning (RGBA_Image, is_cutout_bool):
-      1. Cache lookup
-      2. Landmark check -> aspect-safe floating sticker card
-      3. Real transparent PNG -> viral white-outline die-cut sticker
+      1. Cache lookup (v3)
+      2. Landmark check -> tilted collage sticker card
+      3. Real transparent PNG -> big tilted white-outline die-cut sticker
       4. Optional remove.bg API -> die-cut sticker
-      5. Local lightweight u2netp.onnx (if onnxruntime installed) -> die-cut sticker
-      6. Free cloud HuggingFace Space AI cutout -> die-cut sticker
+      5. Local u2netp.onnx (if onnxruntime installed) -> die-cut sticker
+      6. Free cloud HF Space AI cutout -> die-cut sticker
       7. Offline plain-bg floodfill -> die-cut sticker
-      8. Fallback -> aspect-safe floating sticker card (zero banknote/object crop)
+      8. Local OpenCV GrabCut (if cv2 installed) -> die-cut sticker
+      9. Fallback -> big tilted aspect-safe sticker card
     """
     if not image_path or not os.path.exists(image_path):
         return None, False
@@ -574,7 +721,7 @@ def prepare_versus_subject(image_path, query="", side="left", max_size=(540, 400
         mtime = int(os.path.getmtime(image_path))
     except Exception:
         mtime = 0
-    key_raw = f"v2|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
+    key_raw = f"v3|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
     key = hashlib.md5(key_raw.encode("utf-8")).hexdigest()
     cached_cut = os.path.join(CACHE_DIR, f"{key}_cut.png")
     cached_card = os.path.join(CACHE_DIR, f"{key}_card.png")
@@ -599,11 +746,10 @@ def prepare_versus_subject(image_path, query="", side="left", max_size=(540, 400
     if is_landmark_query(query):
         result = make_floating_sticker_card(img, side=side, query=query)
     elif has_real_transparency(img):
-        result = make_sticker_cutout(img, max_size=max_size)
+        result = make_sticker_cutout(img, side=side, max_size=max_size)
         is_cut = True
     else:
         cut_img = None
-        # Prepare compact PNG bytes once for any cloud AI step
         raw_bytes = None
         try:
             tmp_rgb = img.convert("RGB")
@@ -623,16 +769,19 @@ def prepare_versus_subject(image_path, query="", side="left", max_size=(540, 400
         if cut_img is None and raw_bytes:
             cut_img = remove_bg_via_hf_space(raw_bytes)
 
-        if cut_img is not None and has_real_transparency(cut_img):
-            result = make_sticker_cutout(cut_img, max_size=max_size)
-            is_cut = True
-        else:
+        if cut_img is None:
             offline = remove_plain_bg_offline(img)
             if has_real_transparency(offline):
-                result = make_sticker_cutout(offline, max_size=max_size)
-                is_cut = True
-            else:
-                result = make_floating_sticker_card(img, side=side, query=query)
+                cut_img = offline
+
+        if cut_img is None:
+            cut_img = remove_bg_local_grabcut(img)
+
+        if cut_img is not None and has_real_transparency(cut_img):
+            result = make_sticker_cutout(cut_img, side=side, max_size=max_size)
+            is_cut = True
+        else:
+            result = make_floating_sticker_card(img, side=side, query=query)
 
     try:
         result.save(cached_cut if is_cut else cached_card, "PNG")
