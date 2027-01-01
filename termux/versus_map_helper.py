@@ -1,218 +1,254 @@
-import os
+import io
 import json
-import urllib.request
+import math
+import os
+import re
 import urllib.parse
+import urllib.request
 from PIL import Image, ImageDraw, ImageFilter
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
-os.makedirs(CACHE_DIR, exist_ok=True)
+MAP_CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
+os.makedirs(MAP_CACHE_DIR, exist_ok=True)
 
-WORLD_GEOJSON_URL = (
-    "https://raw.githubusercontent.com/datasets/geo-countries/master/data/countries.geojson"
-)
-WORLD_GEOJSON_PATH = os.path.join(CACHE_DIR, "countries.geojson")
-
-COMMON_ISO = {
-    "india": "in",
-    "pakistan": "pk",
-    "usa": "us",
-    "united states": "us",
-    "china": "cn",
-    "japan": "jp",
-    "russia": "ru",
-    "uk": "gb",
-    "united kingdom": "gb",
-    "france": "fr",
-    "germany": "de",
-    "brazil": "br",
-    "australia": "au",
-    "canada": "ca",
-    "nepal": "np",
-    "bangladesh": "bd",
-    "sri lanka": "lk",
-    "uae": "ae",
-    "saudi arabia": "sa",
-    "indonesia": "id",
-    "turkey": "tr",
-    "south korea": "kr",
-}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/2.0 (contact: local-render)"}
 
 
-def download_file(url, dest, timeout=20):
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "TechWadh_Social21/1.0"})
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            with open(dest, "wb") as f:
-                f.write(resp.read())
-        return os.path.exists(dest) and os.path.getsize(dest) > 100
-    except Exception:
-        return False
+def _slug(text):
+    return re.sub(r"[^a-z0-9]+", "_", str(text).lower()).strip("_") or "unknown"
 
 
-def ensure_geojson():
-    if os.path.exists(WORLD_GEOJSON_PATH) and os.path.getsize(WORLD_GEOJSON_PATH) > 50000:
-        return WORLD_GEOJSON_PATH
-    ok = download_file(WORLD_GEOJSON_URL, WORLD_GEOJSON_PATH, timeout=30)
-    return WORLD_GEOJSON_PATH if ok else None
+def _fetch_bytes(url, timeout=10):
+    req = urllib.request.Request(url, headers=HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return resp.read()
 
 
-def find_country_feature(country_name):
-    path = ensure_geojson()
-    if not path:
-        return None
-    target = country_name.strip().lower()
-    try:
-        with open(path, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        for feat in data.get("features", []):
-            props = feat.get("properties", {})
-            admin = str(props.get("ADMIN", props.get("name", ""))).strip().lower()
-            iso = str(props.get("ISO_A2", props.get("ISO_A2_EH", ""))).strip().lower()
-            if target == admin or target == iso or target in admin:
-                return feat
-    except Exception:
-        pass
-    return None
+def _lonlat_to_mercator(lon, lat):
+    lat = max(-85.0511, min(85.0511, float(lat)))
+    x = (float(lon) + 180.0) / 360.0
+    sin_lat = math.sin(math.radians(lat))
+    y = 0.5 - math.log((1.0 + sin_lat) / (1.0 - sin_lat)) / (4.0 * math.pi)
+    return x, y
 
 
-def fetch_flag_image(country_name, iso_hint=None):
-    iso = (iso_hint or COMMON_ISO.get(country_name.strip().lower(), "")).lower()
-    if not iso:
-        return None
-    out = os.path.join(CACHE_DIR, f"flag_{iso}.png")
-    if not os.path.exists(out):
-        url = f"https://flagcdn.com/w1280/{iso}.png"
-        if not download_file(url, out, timeout=15):
-            return None
-    try:
-        return Image.open(out).convert("RGBA")
-    except Exception:
-        return None
-
-
-def geocode_location(place_name):
-    """Fallback geocoding using OpenStreetMap Nominatim for cities/states."""
-    safe = urllib.parse.quote(place_name.strip())
-    url = f"https://nominatim.openstreetmap.org/search?q={safe}&format=json&limit=1"
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": "TechWadh_Social21/1.0"})
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            items = json.loads(resp.read().decode("utf-8"))
-        if items:
-            return float(items[0]["lat"]), float(items[0]["lon"])
-    except Exception:
-        pass
-    return None
-
-
-def _extract_polygons(geometry):
-    gtype = geometry.get("type")
-    coords = geometry.get("coordinates", [])
+def _extract_polygons(geojson):
+    if not geojson:
+        return []
+    gtype = geojson.get("type")
+    coords = geojson.get("coordinates") or []
     polys = []
     if gtype == "Polygon":
-        polys.append(coords[0])
+        if coords and coords[0]:
+            polys.append(coords[0])
     elif gtype == "MultiPolygon":
-        for poly in coords:
-            if poly and poly[0]:
-                polys.append(poly[0])
+        for p in coords:
+            if p and p[0]:
+                polys.append(p[0])
     return polys
 
 
-def build_flag_map_canvas(location_name, width=1080, height=1920):
-    """
-    Build a dark satellite-style canvas with the country's GeoJSON outline
-    filled with its flag fitted EXACTLY to the country's bounding box
-    and a crisp glowing white border.
-    """
-    cache_file = os.path.join(
-        CACHE_DIR, f"canvas_v2_{location_name.strip().lower().replace(' ', '_')}_{width}x{height}.png"
+def _filter_main_cluster(polys):
+    if len(polys) <= 1:
+        return polys
+    # Find largest polygon by vertex count / spread to avoid antimeridian wrap (USA/Russia)
+    def poly_span(ring):
+        xs = [pt[0] for pt in ring]
+        ys = [pt[1] for pt in ring]
+        return (max(xs) - min(xs)) * (max(ys) - min(ys)) + len(ring) * 0.001
+
+    main = max(polys, key=poly_span)
+    m_lons = [pt[0] for pt in main]
+    m_lats = [pt[1] for pt in main]
+    cx = (min(m_lons) + max(m_lons)) / 2.0
+    cy = (min(m_lats) + max(m_lats)) / 2.0
+
+    kept = []
+    for ring in polys:
+        rlons = [pt[0] for pt in ring]
+        rlats = [pt[1] for pt in ring]
+        rcx = (min(rlons) + max(rlons)) / 2.0
+        rcy = (min(rlats) + max(rlats)) / 2.0
+        if abs(rcx - cx) <= 65.0 and abs(rcy - cy) <= 45.0:
+            kept.append(ring)
+    return kept or [main]
+
+
+def _query_nominatim(place_name):
+    q = urllib.parse.quote(place_name.strip())
+    url = (
+        f"https://nominatim.openstreetmap.org/search?q={q}"
+        "&format=jsonv2&polygon_geojson=1&polygon_threshold=0.004"
+        "&addressdetails=1&limit=4"
     )
-    if os.path.exists(cache_file):
+    raw = _fetch_bytes(url, timeout=12)
+    items = json.loads(raw.decode("utf-8"))
+    if not items:
+        return None
+    for it in items:
+        gj = it.get("geojson") or {}
+        if gj.get("type") in ("Polygon", "MultiPolygon"):
+            return it
+    return items[0]
+
+
+def _render_dark_grid(width, height):
+    img = Image.new("RGB", (width, height), (10, 15, 28))
+    d = ImageDraw.Draw(img)
+    for x in range(0, width, 60):
+        d.line([(x, 0), (x, height)], fill=(20, 30, 50), width=1)
+    for y in range(0, height, 60):
+        d.line([(0, y), (width, y)], fill=(20, 30, 50), width=1)
+    return img
+
+
+def _fetch_tile_background(cx, cy, zoom, width, height):
+    n = 2 ** zoom
+    center_px = cx * n * 256.0
+    center_py = cy * n * 256.0
+
+    left_px = center_px - width / 2.0
+    top_px = center_py - height / 2.0
+    right_px = center_px + width / 2.0
+    bottom_px = center_py + height / 2.0
+
+    tx0 = int(math.floor(left_px / 256.0))
+    tx1 = int(math.floor(right_px / 256.0))
+    ty0 = int(math.floor(top_px / 256.0))
+    ty1 = int(math.floor(bottom_px / 256.0))
+
+    canvas = _render_dark_grid(width, height)
+    # Limit tile count so it stays fast on mobile
+    if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 42:
+        return canvas, center_px, center_py, n
+
+    for tx in range(tx0, tx1 + 1):
+        for ty in range(ty0, ty1 + 1):
+            if ty < 0 or ty >= n:
+                continue
+            tx_wrap = tx % n
+            url = f"https://basemaps.cartocdn.com/dark_all/{zoom}/{tx_wrap}/{ty}.png"
+            try:
+                tile = Image.open(io.BytesIO(_fetch_bytes(url, timeout=6))).convert("RGB")
+                paste_x = int(round(tx * 256 - left_px))
+                paste_y = int(round(ty * 256 - top_px))
+                canvas.paste(tile, (paste_x, paste_y))
+            except Exception:
+                pass
+    return canvas, center_px, center_py, n
+
+
+def _fetch_flag(country_code):
+    if not country_code:
+        return None
+    try:
+        url = f"https://flagcdn.com/w640/{country_code.lower()}.png"
+        return Image.open(io.BytesIO(_fetch_bytes(url, timeout=8))).convert("RGBA")
+    except Exception:
+        return None
+
+
+def build_flag_map_canvas(place_name, width=1080, height=1920):
+    slug = _slug(place_name)
+    cache_path = os.path.join(MAP_CACHE_DIR, f"{slug}_{width}x{height}.png")
+    if os.path.exists(cache_path) and os.path.getsize(cache_path) > 5000:
         try:
-            return Image.open(cache_file).convert("RGB")
+            return Image.open(cache_path).convert("RGB")
         except Exception:
             pass
 
-    # Base dark atmospheric ocean/map tone (no heavy grid lines)
-    base = Image.new("RGBA", (width, height), (7, 13, 24, 255))
-    bg_draw = ImageDraw.Draw(base)
-    cx, cy = width // 2, height // 2
-    for r in range(950, 100, -120):
-        alpha = max(6, int(22 * (1 - r / 1000.0)))
-        bg_draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(18, 34, 58, alpha))
-
-    feat = find_country_feature(location_name)
-    if feat:
-        geom = feat.get("geometry", {})
-        props = feat.get("properties", {})
-        iso = str(props.get("ISO_A2", props.get("ISO_A2_EH", ""))).strip().lower()
-        polys = _extract_polygons(geom)
-
-        all_pts = [pt for poly in polys for pt in poly]
-        if all_pts:
-            lons = [p[0] for p in all_pts]
-            lats = [p[1] for p in all_pts]
-            min_lon, max_lon = min(lons), max(lons)
-            min_lat, max_lat = min(lats), max(lats)
-            lon_span = max(0.01, max_lon - min_lon)
-            lat_span = max(0.01, max_lat - min_lat)
-
-            pad_x, pad_y = 110, 340
-            scale_x = (width - 2 * pad_x) / lon_span
-            scale_y = (height - 2 * pad_y) / lat_span
-            scale = min(scale_x, scale_y)
-
-            mid_lon = (min_lon + max_lon) / 2.0
-            mid_lat = (min_lat + max_lat) / 2.0
-
-            def to_px(lon, lat):
-                return (
-                    cx + (lon - mid_lon) * scale,
-                    cy - (lat - mid_lat) * scale,
-                )
-
-            mask = Image.new("L", (width, height), 0)
-            mdraw = ImageDraw.Draw(mask)
-            border_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-            bdraw = ImageDraw.Draw(border_layer)
-
-            for poly in polys:
-                pts = [to_px(p[0], p[1]) for p in poly]
-                if len(pts) >= 3:
-                    mdraw.polygon(pts, fill=255)
-                    bdraw.line(pts + [pts[0]], fill=(255, 255, 255, 240), width=6)
-
-            glow = border_layer.filter(ImageFilter.GaussianBlur(radius=12))
-            base = Image.alpha_composite(base, glow)
-
-            # FIT FLAG TO COUNTRY BOUNDING BOX (fixes cropped tricolor / crescent!)
-            bbox = mask.getbbox()
-            flag_img = fetch_flag_image(location_name, iso_hint=iso if len(iso) == 2 else None)
-            if flag_img and bbox:
-                bx0, by0, bx1, by1 = bbox
-                bw = max(1, bx1 - bx0)
-                bh = max(1, by1 - by0)
-                flag_fitted = flag_img.resize((bw, bh), Image.Resampling.LANCZOS)
-                dark_tint = Image.new("RGBA", (bw, bh), (0, 0, 0, 45))
-                flag_fitted = Image.alpha_composite(flag_fitted, dark_tint)
-
-                flag_canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-                flag_canvas.paste(flag_fitted, (bx0, by0))
-                base.paste(flag_canvas, (0, 0), mask)
-            else:
-                solid = Image.new("RGBA", (width, height), (34, 85, 130, 235))
-                base.paste(solid, (0, 0), mask)
-
-            base = Image.alpha_composite(base, border_layer)
-    else:
-        for r in (160, 280, 420):
-            bg_draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(56, 189, 248, 120), width=4)
-        bg_draw.ellipse([cx - 26, cy - 26, cx + 26, cy + 26], fill=(250, 204, 21, 255))
-
-    result = base.convert("RGB")
     try:
-        result.save(cache_file, "PNG")
+        info = _query_nominatim(place_name)
+    except Exception:
+        info = None
+
+    if not info:
+        fallback = _render_dark_grid(width, height)
+        return fallback
+
+    polys = _filter_main_cluster(_extract_polygons(info.get("geojson")))
+    addr = info.get("address") or {}
+    cc = addr.get("country_code", "")
+    is_country = info.get("addresstype") == "country" or (
+        info.get("class") == "boundary" and str(info.get("type")) == "administrative" and int(info.get("place_rank") or 99) <= 4
+    )
+
+    if polys:
+        merc_polys = [[_lonlat_to_mercator(lon, lat) for lon, lat in ring] for ring in polys]
+        all_x = [pt[0] for ring in merc_polys for pt in ring]
+        all_y = [pt[1] for ring in merc_polys for pt in ring]
+        min_x, max_x = min(all_x), max(all_x)
+        min_y, max_y = min(all_y), max(all_y)
+        cx, cy = (min_x + max_x) / 2.0, (min_y + max_y) / 2.0
+        span_x = max(1e-6, max_x - min_x)
+        span_y = max(1e-6, max_y - min_y)
+        # Fit polygon into ~78% width and ~52% height of the vertical frame
+        zx = math.log2((width * 0.78) / (span_x * 256.0))
+        zy = math.log2((height * 0.52) / (span_y * 256.0))
+        zoom = max(2, min(14, int(math.floor(min(zx, zy)))))
+    else:
+        cx, cy = _lonlat_to_mercator(float(info["lon"]), float(info["lat"]))
+        zoom = 11
+        merc_polys = []
+
+    base, center_px, center_py, n = _fetch_tile_background(cx, cy, zoom, width, height)
+    base_rgba = base.convert("RGBA")
+
+    # Darken map slightly for contrast with foreground cutouts & captions
+    shade = Image.new("RGBA", (width, height), (6, 10, 20, 95))
+    base_rgba = Image.alpha_composite(base_rgba, shade)
+
+    if merc_polys:
+        mask = Image.new("L", (width, height), 0)
+        glow_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+        mdraw = ImageDraw.Draw(mask)
+        gdraw = ImageDraw.Draw(glow_layer)
+
+        px_polys = []
+        for ring in merc_polys:
+            pts = [
+                (
+                    (mx * n * 256.0 - center_px) + width / 2.0,
+                    (my * n * 256.0 - center_py) + height / 2.0,
+                )
+                for mx, my in ring
+            ]
+            if len(pts) >= 3:
+                px_polys.append(pts)
+                mdraw.polygon(pts, fill=255)
+                gdraw.line(pts + [pts[0]], fill=(56, 189, 248, 240), width=10)
+
+        # Fill polygon with country flag (for countries) or glowing cyan/amber tint (for cities/states)
+        fill_layer = Image.new("RGBA", (width, height), (56, 189, 248, 88))
+        if is_country and cc:
+            flag = _fetch_flag(cc)
+            if flag:
+                bbox = mask.getbbox()
+                if bbox:
+                    bw, bh = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+                    f_resized = flag.resize((bw, bh), Image.Resampling.LANCZOS)
+                    f_resized.putalpha(165)
+                    fill_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+                    fill_layer.paste(f_resized, (bbox[0], bbox[1]))
+
+        base_rgba.paste(fill_layer, (0, 0), mask)
+        blurred_glow = glow_layer.filter(ImageFilter.GaussianBlur(radius=10))
+        base_rgba = Image.alpha_composite(base_rgba, blurred_glow)
+
+        odraw = ImageDraw.Draw(base_rgba)
+        for pts in px_polys:
+            odraw.line(pts + [pts[0]], fill=(250, 204, 21, 255), width=4)
+    else:
+        # Point-only fallback (radar pulse at center)
+        pdraw = ImageDraw.Draw(base_rgba)
+        cx_i, cy_i = width // 2, height // 2
+        for r, a in [(140, 60), (90, 110), (45, 190)]:
+            pdraw.ellipse([cx_i - r, cy_i - r, cx_i + r, cy_i + r], outline=(56, 189, 248, a), width=5)
+        pdraw.ellipse([cx_i - 16, cy_i - 16, cx_i + 16, cy_i + 16], fill=(250, 204, 21, 255))
+
+    final_rgb = base_rgba.convert("RGB")
+    try:
+        final_rgb.save(cache_path, "PNG")
     except Exception:
         pass
-    return result
+    return final_rgb
