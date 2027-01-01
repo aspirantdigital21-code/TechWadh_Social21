@@ -68,3 +68,11 @@ fi
 if [ -f /sdcard/Movies/NewsReel/.creative_version ]; then
   bash adaptive_setup.sh || echo "Adaptive mode optional; existing modes ready. Retry bash termux/adaptive_setup.sh."
 fi
+
+# Dual-Voice Debate / Podcast Studio 1.0
+if [ -f "$HOME/TechWadh_Social21/termux/debate_studio.py" ]; then
+  cp -f "$HOME/TechWadh_Social21/termux/debate_themes.py" "$HOME/.newsreel/debate_themes.py" 2>/dev/null || true
+  cp -f "$HOME/TechWadh_Social21/termux/debate_studio.py" "$HOME/.newsreel/debate_studio.py" 2>/dev/null || true
+  echo "1.0.0" > "$HOME/.newsreel/.debate_studio_version"
+  python3 "$HOME/.newsreel/debate_studio.py" || true
+fi
