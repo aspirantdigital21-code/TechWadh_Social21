@@ -155,14 +155,17 @@ def _tts_sarvam(text: str, voice: str, out_wav: Path) -> bool:
         return out_wav.exists() and out_wav.stat().st_size > 200
 
 def _tts_edge(text: str, voice: str, out_mp3: Path) -> bool:
-    try:
-        import edge_tts
-        async def _run():
-            await edge_tts.Communicate(text=text, voice=voice).save(str(out_mp3))
-        asyncio.run(_run())
-        return out_mp3.exists() and out_mp3.stat().st_size > 200
-    except Exception:
-        return False
+    import time, edge_tts
+    for attempt in range(3):
+        try:
+            async def _run():
+                await edge_tts.Communicate(text=text, voice=voice).save(str(out_mp3))
+            asyncio.run(_run())
+            if out_mp3.exists() and out_mp3.stat().st_size > 200:
+                return True
+        except Exception:
+            time.sleep(0.8 * (attempt + 1))
+    return False
 
 def _to_wav_24k(src: Path, dst: Path) -> bool:
     cmd = ["ffmpeg", "-y", "-i", str(src), "-ar", "24000", "-ac", "1", "-c:a", "pcm_s16le", str(dst)]
