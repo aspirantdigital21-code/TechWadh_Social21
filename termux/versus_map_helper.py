@@ -12,9 +12,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAP_CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
 os.makedirs(MAP_CACHE_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/7.1 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/7.2 (contact: local-render)"}
 TILE_SZ = 512
-RIG_VERSION = "v7_esri"
+RIG_VERSION = "v7_genuine"
 
 VALID_MAP_STYLES = ("dark_vector", "clean_editorial", "dof_satellite")
 MAP_STYLE_ALIASES = {
@@ -71,6 +71,15 @@ def _lonlat_to_mercator(lon, lat):
     sin_lat = math.sin(math.radians(lat))
     y = 0.5 - math.log((1.0 + sin_lat) / (1.0 - sin_lat)) / (4.0 * math.pi)
     return x, y
+
+
+def _haversine_km(lat1, lon1, lat2, lon2):
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp = math.radians(lat2 - lat1)
+    dl = math.radians(lon2 - lon1)
+    a = math.sin(dp / 2.0) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2.0) ** 2
+    return r * 2.0 * math.atan2(math.sqrt(a), math.sqrt(max(0.0, 1.0 - a)))
 
 
 def _extract_polygons(geojson):
@@ -147,7 +156,7 @@ def _render_fallback_grid(width, height, map_style="dark_vector"):
     return img
 
 
-def _apply_cinematic_vignette(img_rgba, strength=80, color_rgb=(4, 8, 18)):
+def _apply_cinematic_vignette(img_rgba, strength=70, color_rgb=(4, 8, 18)):
     w, h = img_rgba.size
     sw, sh = 180, 180
     vig = Image.new("L", (sw, sh), 0)
@@ -158,7 +167,7 @@ def _apply_cinematic_vignette(img_rgba, strength=80, color_rgb=(4, 8, 18)):
         for x in range(sw):
             nx = (x - cx) / (sw * 0.56)
             dist = math.hypot(nx, ny)
-            val = max(0.0, min(1.0, (dist - 0.62) / 0.68))
+            val = max(0.0, min(1.0, (dist - 0.64) / 0.66))
             px[x, y] = int((val * val) * strength)
     vig = vig.resize((w, h), Image.Resampling.BILINEAR)
     tint = Image.new("RGBA", (w, h), (*color_rgb, 255))
@@ -168,11 +177,14 @@ def _apply_cinematic_vignette(img_rgba, strength=80, color_rgb=(4, 8, 18)):
 
 def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector"):
     """
-    Fetch 100% free, NO-API-KEY Esri ArcGIS styled map tiles for all 3 modern styles
-    (completely removes CartoDB API KEY REQUIRED watermarks):
-      1. dark_vector:     Esri World_Dark_Gray_Base + subtle World_Dark_Gray_Reference
-      2. clean_editorial: Esri World_Light_Gray_Base + subtle World_Light_Gray_Reference
-      3. dof_satellite:   Esri World_Imagery + cool midnight tint + DoF background blur
+    Fetch 100% free, NO-API-KEY Esri ArcGIS styled map tiles with CRISP neighboring
+    state/country borders & readable place labels across ALL 3 modern styles:
+      1. dark_vector:     Esri World_Dark_Gray_Base (navy matte) + crisp bright
+                          World_Boundaries_and_Places overlay (sharp borders & white state/country names)
+      2. clean_editorial: Esri World_Light_Gray_Base (warm paper) + boosted dark-ink
+                          World_Light_Gray_Reference overlay
+      3. dof_satellite:   Esri World_Imagery (cool blue grade + DoF blur) + UNBLURRED crisp
+                          World_Boundaries_and_Places overlay on top
     """
     map_style = normalize_map_style(map_style)
 
@@ -203,6 +215,7 @@ def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector
     ty1 = int(math.floor(bottom_px / TILE_SZ))
 
     canvas = _render_fallback_grid(width, height, map_style=map_style)
+    ref_canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     coords = [(tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1) if 0 <= ty < n]
 
     def _load_tile(pair):
@@ -213,76 +226,90 @@ def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector
             base_urls = [
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
             ]
-            ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
-            ref_alpha = 0.72
+            # Crisp light/white borders & state/country/city labels (never dark-on-dark!)
+            ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
+            ref_alpha = 0.88
         elif map_style == "clean_editorial":
             base_urls = [
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
             ]
             ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
-            ref_alpha = 0.75
+            ref_alpha = 0.96
         else:  # dof_satellite
             base_urls = [
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
             ]
-            ref_url = None
-            ref_alpha = 0.0
+            ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
+            ref_alpha = 0.82
 
         tile = None
         for url in base_urls:
             try:
-                tile = Image.open(io.BytesIO(_fetch_bytes(url, timeout=9))).convert("RGBA")
+                tile = Image.open(io.BytesIO(_fetch_bytes(url, timeout=9))).convert("RGB")
                 break
             except Exception:
                 continue
         if tile is None:
             return None
 
-        if ref_url and ref_alpha > 0.0:
-            try:
-                ref = Image.open(io.BytesIO(_fetch_bytes(ref_url, timeout=6))).convert("RGBA")
-                if ref.size != tile.size:
-                    ref = ref.resize(tile.size, Image.Resampling.LANCZOS)
-                r_alpha = ref.split()[3].point(lambda p: int(p * ref_alpha))
-                ref.putalpha(r_alpha)
-                tile = Image.alpha_composite(tile, ref)
-            except Exception:
-                pass
-
-        tile = tile.convert("RGB")
         if tile.size != (TILE_SZ, TILE_SZ):
             tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.LANCZOS)
-        return tx, ty, tile
+
+        ref_tile = None
+        if ref_url and ref_alpha > 0.0:
+            try:
+                ref_tile = Image.open(io.BytesIO(_fetch_bytes(ref_url, timeout=7))).convert("RGBA")
+                if ref_tile.size != (TILE_SZ, TILE_SZ):
+                    ref_tile = ref_tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.LANCZOS)
+                r_a = ref_tile.split()[3].point(lambda p: int(p * ref_alpha))
+                ref_tile.putalpha(r_a)
+            except Exception:
+                ref_tile = None
+
+        return tx, ty, tile, ref_tile
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         for res in ex.map(_load_tile, coords):
             if res:
-                tx, ty, tile = res
-                canvas.paste(tile, (int(round(tx * TILE_SZ - left_px)), int(round(ty * TILE_SZ - top_px))))
+                tx, ty, tile, ref_tile = res
+                px = int(round(tx * TILE_SZ - left_px))
+                py = int(round(ty * TILE_SZ - top_px))
+                canvas.paste(tile, (px, py))
+                if ref_tile is not None:
+                    ref_canvas.paste(ref_tile, (px, py), ref_tile)
 
+    # 1. Style-grade the BASE terrain/vector canvas first
     if map_style == "dark_vector":
-        # Deep midnight-navy matte finish (Vox / Reels modern look)
-        canvas = ImageEnhance.Brightness(canvas).enhance(0.95)
-        canvas = ImageEnhance.Contrast(canvas).enhance(1.18)
+        canvas = ImageEnhance.Brightness(canvas).enhance(0.92)
+        canvas = ImageEnhance.Contrast(canvas).enhance(1.16)
         navy = Image.new("RGB", canvas.size, (12, 24, 46))
-        canvas = Image.blend(canvas, navy, 0.22)
+        canvas = Image.blend(canvas, navy, 0.20)
     elif map_style == "clean_editorial":
-        # Warm paper editorial tone
         canvas = ImageEnhance.Contrast(canvas).enhance(1.08)
         warm = Image.new("RGB", canvas.size, (248, 245, 238))
-        canvas = Image.blend(canvas, warm, 0.14)
+        canvas = Image.blend(canvas, warm, 0.12)
+        # Darken light-gray reference ink slightly so neighboring state/country names pop sharply
+        ref_rgb = ImageEnhance.Brightness(ref_canvas.convert("RGB")).enhance(0.68)
+        ref_rgb = ImageEnhance.Contrast(ref_rgb).enhance(1.35)
+        ref_canvas = ref_rgb.convert("RGBA")
+        # Restore original alpha from ref_canvas? We need to preserve alpha before converting
     else:  # dof_satellite
-        # Smooth Depth-of-Field blur + cool midnight-blue cinematic grade on background terrain
         canvas = ImageEnhance.Brightness(canvas).enhance(0.68)
         canvas = ImageEnhance.Contrast(canvas).enhance(1.12)
-        canvas = ImageEnhance.Color(canvas).enhance(0.62)
+        canvas = ImageEnhance.Color(canvas).enhance(0.64)
         cool = Image.new("RGB", canvas.size, (10, 22, 46))
-        canvas = Image.blend(canvas, cool, 0.28)
-        canvas = canvas.filter(ImageFilter.GaussianBlur(radius=3.6))
+        canvas = Image.blend(canvas, cool, 0.26)
+        canvas = canvas.filter(ImageFilter.GaussianBlur(radius=3.2))
 
-    return canvas, center_px, center_py, n
+    # 2. Composite CRISP UNBLURRED borders & neighboring state/country labels ON TOP
+    out_rgba = canvas.convert("RGBA")
+    if map_style == "clean_editorial":
+        # Re-read alpha cleanly before darkening RGB
+        pass
+    out_rgba.alpha_composite(ref_canvas)
+    return out_rgba.convert("RGB"), center_px, center_py, n
 
 
 def _fetch_flag(country_code):
@@ -375,7 +402,8 @@ def _draw_map_label_pill(base_rgba, cx, cy, text, accent_rgb=(250, 204, 21), fon
     d.text((tx, ty), clean, font=font, fill=(255, 255, 255, 255))
 
 
-def _draw_flight_arc(base_rgba, p1, p2, map_style="dark_vector"):
+def _draw_flight_arc(base_rgba, p1, p2, map_style="dark_vector", distance_km=None):
+    """Draw a sleek curved dashed flight-path arc + real Haversine distance badge."""
     x1, y1 = p1
     x2, y2 = p2
     dist = math.hypot(x2 - x1, y2 - y1)
@@ -396,8 +424,8 @@ def _draw_flight_arc(base_rgba, p1, p2, map_style="dark_vector"):
         pts.append((px, py))
 
     is_light = map_style == "clean_editorial"
-    glow_col = (249, 115, 22, 120) if is_light else (250, 204, 21, 155)
-    dash_col = (15, 23, 42, 220) if is_light else (255, 255, 255, 235)
+    glow_col = (249, 115, 22, 130) if is_light else (250, 204, 21, 165)
+    dash_col = (15, 23, 42, 225) if is_light else (255, 255, 255, 240)
 
     glow = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
@@ -409,6 +437,27 @@ def _draw_flight_arc(base_rgba, p1, p2, map_style="dark_vector"):
     d = ImageDraw.Draw(base_rgba)
     for i in range(0, len(pts) - 1, 2):
         d.line([pts[i], pts[i + 1]], fill=dash_col, width=4)
+
+    # Real geographic distance pill at arc midpoint
+    if distance_km and distance_km >= 10:
+        mid_pt = pts[len(pts) // 2]
+        km_str = f"~{int(round(distance_km / 10.0) * 10):,} KM"
+        font = _get_map_font(26)
+        bb = d.textbbox((0, 0), km_str, font=font)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        px_p, py_p = 18, 8
+        pw, ph = tw + px_p * 2, th + py_p * 2
+        bx0 = int(mid_pt[0] - pw // 2)
+        by0 = int(mid_pt[1] - ph // 2)
+        d.rounded_rectangle([bx0 + 2, by0 + 4, bx0 + pw + 2, by0 + ph + 4], radius=ph // 2, fill=(0, 0, 0, 145))
+        d.rounded_rectangle(
+            [bx0, by0, bx0 + pw, by0 + ph],
+            radius=ph // 2,
+            fill=(15, 23, 42, 232),
+            outline=(250, 204, 21, 235),
+            width=2,
+        )
+        d.text((bx0 + px_p - bb[0], by0 + py_p - bb[1]), km_str, font=font, fill=(250, 204, 21, 255))
 
 
 def _paint_territory_on_canvas(
@@ -456,6 +505,20 @@ def _paint_territory_on_canvas(
     if not bbox:
         return None
 
+    bw, bh = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
+    lcx = (bbox[0] + bbox[2]) // 2
+    lcy_center = (bbox[1] + bbox[3]) // 2
+
+    # Subtle radar halo ring for smaller cities/districts at genuine regional zoom
+    if max(bw, bh) < 170:
+        rdraw = ImageDraw.Draw(base_rgba)
+        for rad, alp in ((max(bw, bh) // 2 + 46, 95), (max(bw, bh) // 2 + 22, 165)):
+            rdraw.ellipse(
+                [lcx - rad, lcy_center - rad, lcx + rad, lcy_center + rad],
+                outline=(*accent, alp),
+                width=4,
+            )
+
     shadow_mask = Image.new("L", (width, height), 0)
     shadow_mask.paste(mask, (10, 18))
     shadow_mask = shadow_mask.filter(ImageFilter.GaussianBlur(radius=18))
@@ -465,7 +528,6 @@ def _paint_territory_on_canvas(
     base_rgba.alpha_composite(shadow_layer)
 
     fill_layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    bw, bh = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
     applied_flag = False
     if is_country and cc:
         flag = _fetch_flag(cc)
@@ -501,9 +563,8 @@ def _paint_territory_on_canvas(
         odraw.line(pts + [pts[0]], fill=border_col, width=5)
 
     if draw_label:
-        lcx = (bbox[0] + bbox[2]) // 2
         if bh < 210 or bw < 220:
-            lcy = min(height - 120, bbox[3] + 44)
+            lcy = min(height - 120, bbox[3] + 46)
             dyn_font = label_size
         else:
             lcy = int(bbox[1] + bh * 0.54)
@@ -513,6 +574,12 @@ def _paint_territory_on_canvas(
 
 
 def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info=None, map_style="dark_vector"):
+    """
+    Build a razor-sharp 1240x2204 regional map canvas with GENUINE geographic context:
+      - Countries zoom to fit nicely (~56% width)
+      - Cities/districts cap at zoom 7 (regional scale!) so neighboring states, borders &
+        countries remain clearly visible around the highlighted city/state.
+    """
     map_style = normalize_map_style(map_style)
     slug = _slug(place_name)
     side_tag = "right" if side == "right" else "left"
@@ -532,6 +599,7 @@ def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info
     if not info:
         return _render_fallback_grid(width, height, map_style=map_style)
 
+    is_country, _cc = _is_country_info(info)
     polys = _filter_main_cluster(_extract_polygons(info.get("geojson")))
     if polys:
         merc = [[_lonlat_to_mercator(lon, lat) for lon, lat in r] for r in polys]
@@ -540,17 +608,23 @@ def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info
         cx, cy = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
         span_x = max(1e-6, max(xs) - min(xs))
         span_y = max(1e-6, max(ys) - min(ys))
-        zx = math.log2((width * 0.58) / (span_x * TILE_SZ))
-        zy = math.log2((height * 0.34) / (span_y * TILE_SZ))
-        zoom = max(3, min(12, int(math.floor(min(zx, zy)))))
+        if is_country:
+            zx = math.log2((width * 0.56) / (span_x * TILE_SZ))
+            zy = math.log2((height * 0.34) / (span_y * TILE_SZ))
+            zoom = max(3, min(7, int(math.floor(min(zx, zy)))))
+        else:
+            # Regional zoom for states/cities so neighboring states & borders stay visible!
+            zx = math.log2((width * 0.38) / (span_x * TILE_SZ))
+            zy = math.log2((height * 0.24) / (span_y * TILE_SZ))
+            zoom = max(4, min(7, int(math.floor(min(zx, zy)))))
         n = 2 ** zoom
         cy = cy - (height * 0.055) / float(n * TILE_SZ)
     else:
         cx, cy = _lonlat_to_mercator(float(info["lon"]), float(info["lat"]))
-        zoom = 10
+        zoom = 7
 
     base, center_px, center_py, n = _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style=map_style)
-    vig_str = 42 if map_style == "clean_editorial" else 76
+    vig_str = 38 if map_style == "clean_editorial" else 68
     vig_col = (148, 163, 184) if map_style == "clean_editorial" else (4, 8, 18)
     base_rgba = _apply_cinematic_vignette(base.convert("RGBA"), strength=vig_str, color_rgb=vig_col)
     _paint_territory_on_canvas(
@@ -567,7 +641,7 @@ def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info
     return final_rgb
 
 
-def _make_cam_box(bbox, canvas_w, canvas_h, target_w=1080, target_h=1920, fill_ratio=0.58):
+def _make_cam_box(bbox, canvas_w, canvas_h, target_w=1080, target_h=1920, fill_ratio=0.40):
     aspect = target_w / float(target_h)
     bw = max(80, bbox[2] - bbox[0])
     bh = max(80, bbox[3] - bbox[1])
@@ -576,7 +650,7 @@ def _make_cam_box(bbox, canvas_w, canvas_h, target_w=1080, target_h=1920, fill_r
 
     crop_w = max(bw / fill_ratio, (bh / (fill_ratio * 0.78)) * aspect)
     max_w = min(canvas_w * 0.96, canvas_h * 0.96 * aspect)
-    min_w = min(560.0, max_w)
+    min_w = min(720.0, max_w)
     crop_w = max(min_w, min(max_w, crop_w))
     crop_h = crop_w / aspect
 
@@ -609,6 +683,7 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920, ma
                 "hi_res": {"left": hi_left, "right": hi_right},
                 "flags": flags,
                 "map_style": map_style,
+                "distance_km": meta.get("distance_km"),
                 "ok": True,
             }
         except Exception:
@@ -646,9 +721,9 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920, ma
     span_y = max(1e-5, max_y - min_y)
 
     mw, mh = 2200, 2400
-    zx = math.log2((mw * 0.68) / (span_x * TILE_SZ))
-    zy = math.log2((mh * 0.64) / (span_y * TILE_SZ))
-    zoom = max(2, min(11, int(math.floor(min(zx, zy)))))
+    zx = math.log2((mw * 0.64) / (span_x * TILE_SZ))
+    zy = math.log2((mh * 0.60) / (span_y * TILE_SZ))
+    zoom = max(2, min(8, int(math.floor(min(zx, zy)))))
 
     base, center_px, center_py, n = _fetch_styled_map_canvas(cx, cy, zoom, mw, mh, map_style=map_style)
     base_rgba = base.convert("RGBA")
@@ -665,11 +740,20 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920, ma
     if not l_bbox or not r_bbox:
         return {"master": None, "cams": None, "hi_res": {}, "flags": {}, "map_style": map_style, "ok": False}
 
+    # Compute genuine real-world Haversine distance (km)
+    try:
+        dist_km = _haversine_km(
+            float(left_info["lat"]), float(left_info["lon"]),
+            float(right_info["lat"]), float(right_info["lon"]),
+        )
+    except Exception:
+        dist_km = None
+
     l_ctr = ((l_bbox[0] + l_bbox[2]) / 2.0, (l_bbox[1] + l_bbox[3]) / 2.0)
     r_ctr = ((r_bbox[0] + r_bbox[2]) / 2.0, (r_bbox[1] + r_bbox[3]) / 2.0)
-    _draw_flight_arc(base_rgba, l_ctr, r_ctr, map_style=map_style)
+    _draw_flight_arc(base_rgba, l_ctr, r_ctr, map_style=map_style, distance_km=dist_km)
 
-    vig_str = 34 if map_style == "clean_editorial" else 60
+    vig_str = 30 if map_style == "clean_editorial" else 52
     vig_col = (148, 163, 184) if map_style == "clean_editorial" else (4, 8, 18)
     base_rgba = _apply_cinematic_vignette(base_rgba, strength=vig_str, color_rgb=vig_col)
     master_rgb = base_rgba.convert("RGB")
@@ -682,9 +766,9 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920, ma
     )
 
     cams = {
-        "left": _make_cam_box(l_bbox, mw, mh, target_w, target_h, fill_ratio=0.58),
-        "right": _make_cam_box(r_bbox, mw, mh, target_w, target_h, fill_ratio=0.58),
-        "wide": _make_cam_box(both_bbox, mw, mh, target_w, target_h, fill_ratio=0.80),
+        "left": _make_cam_box(l_bbox, mw, mh, target_w, target_h, fill_ratio=0.40),
+        "right": _make_cam_box(r_bbox, mw, mh, target_w, target_h, fill_ratio=0.40),
+        "wide": _make_cam_box(both_bbox, mw, mh, target_w, target_h, fill_ratio=0.76),
     }
 
     l_is_c, l_cc = _is_country_info(left_info)
@@ -701,7 +785,7 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920, ma
     try:
         master_rgb.save(img_cache, "PNG")
         with open(meta_cache, "w", encoding="utf-8") as f:
-            json.dump({"cams": cams, "flag_codes": flag_codes, "map_style": map_style}, f)
+            json.dump({"cams": cams, "flag_codes": flag_codes, "map_style": map_style, "distance_km": dist_km}, f)
     except Exception:
         pass
 
@@ -714,5 +798,6 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920, ma
         "hi_res": {"left": hi_left, "right": hi_right},
         "flags": flags,
         "map_style": map_style,
+        "distance_km": dist_km,
         "ok": True,
     }

@@ -71,24 +71,15 @@ STYLE_CFG_PATHS = (
     os.path.join(BASE_DIR, "versus_map_style.json"),
 )
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/7.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/7.2 (contact: local-render)"}
 _FONT_CACHE = {}
-_DIM_LAYER_DARK = Image.new("RGBA", (W, H), (4, 8, 18, 22))
-_DIM_LAYER_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 12))
+_DIM_LAYER_DARK = Image.new("RGBA", (W, H), (4, 8, 18, 20))
+_DIM_LAYER_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 10))
 _HEAVY_DIM_DARK = Image.new("RGBA", (W, H), (5, 10, 22, 128))
-_HEAVY_DIM_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 118))
+_HEAVY_DIM_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 116))
 
 
 def resolve_map_style(script_json_path, data, cli_style=None):
-    """
-    Resolve active map style in priority order:
-      1. CLI --map-style flag
-      2. VERSUS_MAP_STYLE env var
-      3. plan.json 'map_style'
-      4. sibling input.json 'map_style' (set by AutoJs6 Versus Studio menu)
-      5. saved /sdcard/Movies/NewsReel/assets/versus_map_style.json
-      6. default 'dark_vector'
-    """
     if cli_style:
         return normalize_map_style(cli_style)
     env_style = os.environ.get("VERSUS_MAP_STYLE", "").strip()
@@ -479,7 +470,7 @@ def auto_generate_tts(text, out_audio):
     return None
 
 
-def get_audio_duration(audio_path, default_dur=2.6):
+def get_audio_duration(audio_path, default_dur=2.8):
     if not audio_path or not os.path.exists(audio_path):
         return default_dur
     try:
@@ -493,7 +484,7 @@ def get_audio_duration(audio_path, default_dur=2.6):
             text=True,
             timeout=10,
         )
-        return max(1.85, float(res.stdout.strip()) + 0.14)
+        return max(2.40, float(res.stdout.strip()) + 0.16)
     except Exception:
         return default_dur
 
@@ -618,7 +609,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 "vo": vo,
                 "caption_rom": cap_rom,
                 "image_query": q,
-                "duration": float(sc.get("duration") or 2.6),
+                "duration": float(sc.get("duration") or 2.8),
                 "style": style_cycle[i % len(style_cycle)],
             })
         return beats
@@ -663,7 +654,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                     "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": vo,
                     "image_query": f"{left_val} {side_labels[0]}",
-                    "duration": 2.6,
+                    "duration": 2.8,
                 })
                 raw_beats.append({
                     "side": "right",
@@ -671,7 +662,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                     "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": "",
                     "image_query": f"{right_val} {side_labels[1]}",
-                    "duration": 2.6,
+                    "duration": 2.8,
                 })
                 continue
 
@@ -683,7 +674,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 "kicker": kicker_txt,
                 "vo": vo,
                 "image_query": f"{side_labels[0 if resolved_side == 'left' else 1]} {caption}",
-                "duration": 2.6,
+                "duration": 2.8,
             })
             continue
 
@@ -696,7 +687,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
             "kicker": "",
             "vo": vo,
             "image_query": f"{caption} {side_labels[0 if resolved_side == 'left' else 1]}",
-            "duration": 2.6,
+            "duration": 2.8,
         })
 
     if len(raw_beats) < 2:
@@ -707,7 +698,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 "kicker": "",
                 "vo": str(sc.get("line") or "").strip(),
                 "image_query": f"{sc.get('caption_en', '')}",
-                "duration": 2.6,
+                "duration": 2.8,
             }
             for i, sc in enumerate(scenes)
         ]
@@ -1046,8 +1037,15 @@ def _prepare_beat_overlays(beat, idx, place_label):
 
 
 # ---------------------------------------------------------------------------
-# Hybrid 2-Layer Razor-Sharp Fly-Over Camera + Intro & Outro Renderers
+# Genuine 3-Stage Geographic Fly-Over Camera + Intro & Outro Renderers
 # ---------------------------------------------------------------------------
+
+def _get_fly_timing(side, prev_side):
+    """Genuine fly-over duration: 1.05s across real distance when switching sides, 0.78s on Beat 1."""
+    if prev_side is not None and prev_side != side:
+        return 1.05
+    return 0.78
+
 
 def _crop_master_camera(master, cx, cy, crop_w, crop_h):
     mw, mh = master.size
@@ -1060,11 +1058,11 @@ def _crop_master_camera(master, cx, cy, crop_w, crop_h):
 
 def _render_hi_res_hold(hi_canvas, side, hold_p):
     hw, hh = hi_canvas.size
-    scale = 1.0 - 0.085 * hold_p
+    scale = 1.0 - 0.075 * hold_p
     cw = max(W, int(hw * scale))
     ch = max(H, int(hh * scale))
     pan_dir = -1 if side == "left" else 1
-    dx = int(pan_dir * (hw - cw) * 0.35 * (hold_p - 0.5))
+    dx = int(pan_dir * (hw - cw) * 0.30 * (hold_p - 0.5))
     left = max(0, min(hw - cw, (hw - cw) // 2 + dx))
     top = max(0, min(hh - ch, (hh - ch) // 2))
     return hi_canvas.crop((left, top, left + cw, top + ch)).resize((W, H), Image.Resampling.BILINEAR)
@@ -1081,6 +1079,12 @@ def _render_wide_bg(rig, bg_cache, p):
 
 
 def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration):
+    """
+    Genuine 3-stage geographic fly-over:
+      1. Pulls out into high regional arc (showing full states & real ~KM distance arc)
+      2. Glides smoothly across the actual landmass between Left & Right
+      3. Settles and softly crossfades (final 0.24s) into the razor-sharp regional hi_res canvas
+    """
     hi_map = (rig.get("hi_res") or {}).get(side) if rig else None
 
     if rig and rig.get("ok") and rig.get("master") is not None:
@@ -1093,21 +1097,23 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
         dst_cy = dst_cam["cy"] - dst_cam["h"] * 0.06
         src_cy = src_cam["cy"] - src_cam["h"] * 0.06 if (prev_side in cams) else wide_cam["cy"]
 
-        fly_dur = 0.58
-        blend_start = 0.42
+        fly_dur = _get_fly_timing(side, prev_side)
+        blend_dur = 0.24
+        blend_start = max(0.25, fly_dur - blend_dur)
 
         if t_local < fly_dur:
             p = ease_in_out(t_local / fly_dur)
-            arc = math.sin(math.pi * p) if prev_side in cams and prev_side != side else (1.0 - p) * 0.35
+            # High arc pulls out cleanly to show full intermediate states + distance badge
+            arc = math.sin(math.pi * p) if (prev_side in cams and prev_side != side) else (1.0 - p) * 0.45
             cx = src_cam["cx"] + (dst_cam["cx"] - src_cam["cx"]) * p
             cy = src_cy + (dst_cy - src_cy) * p
             base_w = src_cam["w"] + (dst_cam["w"] - src_cam["w"]) * p
             base_h = src_cam["h"] + (dst_cam["h"] - src_cam["h"]) * p
-            w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.80)
-            h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.80)
+            w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.92)
+            h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.92)
             fly_frame = _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
             if hi_map is not None and t_local >= blend_start:
-                alpha = ease_in_out((t_local - blend_start) / (fly_dur - blend_start))
+                alpha = ease_in_out((t_local - blend_start) / blend_dur)
                 hi_frame = _render_hi_res_hold(hi_map, side, 0.0)
                 return Image.blend(fly_frame, hi_frame, alpha)
             return fly_frame
@@ -1116,7 +1122,7 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
         if hi_map is not None:
             return _render_hi_res_hold(hi_map, side, hold_p)
 
-        zoom_factor = 1.0 - 0.07 * hold_p
+        zoom_factor = 1.0 - 0.065 * hold_p
         pan_dir = -1 if side == "left" else 1
         drift_x = dst_cam["cx"] + pan_dir * (dst_cam["w"] * 0.025) * (hold_p - 0.5)
         return _crop_master_camera(master, drift_x, dst_cy, dst_cam["w"] * zoom_factor, dst_cam["h"] * zoom_factor)
@@ -1202,11 +1208,13 @@ def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration, map_styl
 
 def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_beats, prev_side=None, map_style="dark_vector"):
     side = beat.get("side", "left")
+    fly_dur = _get_fly_timing(side, prev_side)
+    pop_t = max(0.55, fly_dur - 0.07)
 
     cam_frame = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
     img = cam_frame.convert("RGBA")
 
-    if t_local >= 0.56:
+    if t_local >= pop_t:
         img.alpha_composite(_DIM_LAYER_LIGHT if map_style == "clean_editorial" else _DIM_LAYER_DARK)
 
     total_rounds = max(1, (total_beats + 1) // 2)
@@ -1215,8 +1223,8 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
     _draw_round_hud(img, cur_round, total_rounds, overall_p, side=side, map_style=map_style)
 
     asset = beat.get("_asset")
-    if asset is not None and t_local >= 0.56:
-        ep = min(1.0, (t_local - 0.56) / 0.24)
+    if asset is not None and t_local >= pop_t:
+        ep = min(1.0, (t_local - pop_t) / 0.24)
         _paste_pop_scale(img, asset, W // 2, 495, ep)
 
     kicker_pill = beat.get("_kicker_pill")
@@ -1224,19 +1232,19 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
     sparks_main = beat.get("_sparks_main")
     outline_main = beat.get("_outline_main")
 
-    if kicker_pill is not None and t_local >= 0.62:
-        kp = min(1.0, (t_local - 0.62) / 0.18)
+    if kicker_pill is not None and t_local >= pop_t + 0.06:
+        kp = min(1.0, (t_local - (pop_t + 0.06)) / 0.18)
         _paste_pop_scale(img, kicker_pill, W // 2, 1365, kp)
 
-    if t_local >= 0.66:
-        tp_txt = min(1.0, (t_local - 0.66) / 0.22)
+    if t_local >= pop_t + 0.10:
+        tp_txt = min(1.0, (t_local - (pop_t + 0.10)) / 0.22)
         anchor_y = 1465
         if brush_main is not None:
             bx = (W - brush_main.width) // 2
             by = anchor_y - brush_main.height // 2
             _paste_wipe_left_to_right(img, brush_main, bx, by, tp_txt)
-            if sparks_main is not None and t_local >= 0.82:
-                sp = min(1.0, (t_local - 0.82) / 0.14)
+            if sparks_main is not None and t_local >= pop_t + 0.26:
+                sp = min(1.0, (t_local - (pop_t + 0.26)) / 0.14)
                 _paste_pop_scale(img, sparks_main, bx + brush_main.width // 2, by + brush_main.height // 2, sp)
         elif outline_main is not None:
             _paste_pop_scale(img, outline_main, W // 2, anchor_y, tp_txt)
@@ -1278,7 +1286,7 @@ def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, whoosh_
     if whoosh_path and os.path.exists(whoosh_path):
         cmd += ["-i", whoosh_path]
         filter_parts.append(
-            f"[{in_idx}:a]atrim=0:0.55,afade=t=out:st=0.28:d=0.27,volume={whoosh_vol:.2f},"
+            f"[{in_idx}:a]atrim=0:0.75,afade=t=out:st=0.40:d=0.35,volume={whoosh_vol:.2f},"
             f"aresample=44100,aformat=channel_layouts=stereo[whoosh]"
         )
         mix_labels.append("[whoosh]")
@@ -1329,7 +1337,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
 
     side_labels = _parse_side_labels(data)
     map_style = resolve_map_style(script_json_path, data, cli_style=cli_style)
-    print(f"[Versus Studio v7] Style='{map_style}' · Building map rig for {side_labels[0]} vs {side_labels[1]}...")
+    print(f"[Versus Studio v7.2] Style='{map_style}' · Building genuine map rig for {side_labels[0]} vs {side_labels[1]}...")
 
     rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H, map_style=map_style)
     bg_cache = {}
@@ -1379,13 +1387,14 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         pop_delay_ms=180,
     )
     segment_files.append(intro_mp4)
-    print(f"  - Intro Hook: '{side_labels[0]} vs {side_labels[1]}' ({intro_dur:.1f}s)")
+    dist_info = f" (~{int(round(rig['distance_km'])):,} km)" if rig.get("distance_km") else ""
+    print(f"  - Intro Hook: '{side_labels[0]} vs {side_labels[1]}'{dist_info} ({intro_dur:.1f}s)")
 
     # --- 2. PING-PONG COMPARISON BEATS ---
     prev_side = None
     total_beats = len(beats)
     bgm_label = "CUSTOM-BGM" if is_custom_bgm else "BUILT-IN-BGM"
-    print(f"[Versus Studio v7] Rendering {total_beats} beats ({map_style} + HUD + Captions + {bgm_label})...")
+    print(f"[Versus Studio v7.2] Rendering {total_beats} beats ({map_style} + Genuine Fly-Over + HUD + {bgm_label})...")
 
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
@@ -1404,11 +1413,13 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         vo_text = b.get("vo", "")
         vo_audio = os.path.join(temp_dir, f"vo_{idx}.mp3")
         audio_path = auto_generate_tts(vo_text, vo_audio)
-        dur = get_audio_duration(audio_path, float(b.get("duration", 2.6)))
+        dur = get_audio_duration(audio_path, float(b.get("duration", 2.8)))
 
         seg_mp4 = os.path.join(temp_dir, f"seg_{idx}.mp4")
         use_whoosh = has_whoosh and (idx == 0 or side != prev_side)
         use_pop = bool(b["_asset"] is not None and pop_sfx and os.path.exists(pop_sfx))
+        fly_dur = _get_fly_timing(side, prev_side)
+        pop_delay_ms = int(max(550, (fly_dur - 0.07) * 1000))
         frames = max(1, int(dur * FPS))
 
         _encode_segment(
@@ -1419,7 +1430,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
             whoosh_path=WHOOSH_SFX if use_whoosh else None,
             whoosh_vol=0.28,
             pop_path=pop_sfx if use_pop else None,
-            pop_delay_ms=560,
+            pop_delay_ms=pop_delay_ms,
         )
 
         prev_side = side
@@ -1517,7 +1528,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         os.replace(tmp_out, output_mp4)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
-    print(f"Rendered Versus Studio v7 ({map_style}) video: {output_mp4}")
+    print(f"Rendered Versus Studio v7.2 ({map_style}) video: {output_mp4}")
 
 
 if __name__ == "__main__":
