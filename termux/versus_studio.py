@@ -37,6 +37,7 @@ try:
         fetch_transparent_wikimedia_png,
         is_bad_thumbnail,
         is_landmark_query,
+        is_mismatched_market_photo,
         is_rejected_biography,
         is_rejected_corporate_building,
         looks_like_map_or_diagram,
@@ -61,6 +62,9 @@ except Exception:
     def is_rejected_corporate_building(_t, _u, _d, _q):
         return False
 
+    def is_mismatched_market_photo(_t, _u, _q):
+        return False
+
 W, H = 1080, 1920
 FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
@@ -71,12 +75,25 @@ STYLE_CFG_PATHS = (
     os.path.join(BASE_DIR, "versus_map_style.json"),
 )
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/7.3 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/8.0 (contact: local-render)"}
 _FONT_CACHE = {}
 _DIM_LAYER_DARK = Image.new("RGBA", (W, H), (4, 8, 18, 20))
 _DIM_LAYER_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 10))
-_HEAVY_DIM_DARK = Image.new("RGBA", (W, H), (5, 10, 22, 128))
-_HEAVY_DIM_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 116))
+_HEAVY_DIM_DARK = Image.new("RGBA", (W, H), (5, 10, 22, 148))
+_HEAVY_DIM_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 132))
+
+
+def _make_top_scrim(height=210, max_alpha=155):
+    scrim = Image.new("RGBA", (W, height), (0, 0, 0, 0))
+    d = ImageDraw.Draw(scrim)
+    for y in range(height):
+        p = 1.0 - (y / float(max(1, height - 1)))
+        a = int(max_alpha * (p * p))
+        d.line([(0, y), (W, y)], fill=(6, 10, 20, a))
+    return scrim
+
+
+_TOP_SCRIM = _make_top_scrim(210, 155)
 
 
 def resolve_map_style(script_json_path, data, cli_style=None):
@@ -351,6 +368,8 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
                     continue
                 if is_rejected_corporate_building(p_title, thumb, p_desc, clean_q):
                     continue
+                if is_mismatched_market_photo(p_title, thumb, clean_q):
+                    continue
                 ireq = urllib.request.Request(thumb, headers=HEADERS)
                 with urllib.request.urlopen(ireq, timeout=10) as ir:
                     raw = ir.read()
@@ -430,7 +449,7 @@ def auto_generate_tts(text, out_audio):
         return None
 
     locked_voice = os.environ.get("VERSUS_TTS_VOICE", "hi-IN-MadhurNeural").strip() or "hi-IN-MadhurNeural"
-    tts_rate = os.environ.get("VERSUS_TTS_RATE", "+15%").strip() or "+15%"
+    tts_rate = os.environ.get("VERSUS_TTS_RATE", "+18%").strip() or "+18%"
     tts_pitch = os.environ.get("VERSUS_TTS_PITCH", "+2Hz").strip() or "+2Hz"
     has_edge = bool(shutil.which("edge-tts"))
     tts_py = os.path.join(BASE_DIR, "tts.py")
@@ -470,7 +489,7 @@ def auto_generate_tts(text, out_audio):
     return None
 
 
-def get_audio_duration(audio_path, default_dur=2.8):
+def get_audio_duration(audio_path, default_dur=2.4):
     if not audio_path or not os.path.exists(audio_path):
         return default_dur
     try:
@@ -484,7 +503,7 @@ def get_audio_duration(audio_path, default_dur=2.8):
             text=True,
             timeout=10,
         )
-        return max(2.40, float(res.stdout.strip()) + 0.16)
+        return max(1.85, float(res.stdout.strip()) + 0.06)
     except Exception:
         return default_dur
 
@@ -609,7 +628,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 "vo": vo,
                 "caption_rom": cap_rom,
                 "image_query": q,
-                "duration": float(sc.get("duration") or 2.8),
+                "duration": float(sc.get("duration") or 2.6),
                 "style": style_cycle[i % len(style_cycle)],
             })
         return beats
@@ -654,7 +673,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                     "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": vo,
                     "image_query": f"{left_val} {side_labels[0]}",
-                    "duration": 2.8,
+                    "duration": 2.6,
                 })
                 raw_beats.append({
                     "side": "right",
@@ -662,7 +681,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                     "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": "",
                     "image_query": f"{right_val} {side_labels[1]}",
-                    "duration": 2.8,
+                    "duration": 2.6,
                 })
                 continue
 
@@ -674,7 +693,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 "kicker": kicker_txt,
                 "vo": vo,
                 "image_query": f"{side_labels[0 if resolved_side == 'left' else 1]} {caption}",
-                "duration": 2.8,
+                "duration": 2.6,
             })
             continue
 
@@ -687,7 +706,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
             "kicker": "",
             "vo": vo,
             "image_query": f"{caption} {side_labels[0 if resolved_side == 'left' else 1]}",
-            "duration": 2.8,
+            "duration": 2.6,
         })
 
     if len(raw_beats) < 2:
@@ -698,7 +717,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 "kicker": "",
                 "vo": str(sc.get("line") or "").strip(),
                 "image_query": f"{sc.get('caption_en', '')}",
-                "duration": 2.8,
+                "duration": 2.6,
             }
             for i, sc in enumerate(scenes)
         ]
@@ -909,7 +928,7 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
         for active_i in range(len(ch_words)):
             canvas = Image.new("RGBA", (cw + 8, ch_h + 10), (0, 0, 0, 0))
             d = ImageDraw.Draw(canvas)
-            d.rounded_rectangle([4, 4, 4 + cw, 4 + ch_h], radius=18, fill=(8, 12, 22, 195))
+            d.rounded_rectangle([4, 4, 4 + cw, 4 + ch_h], radius=18, fill=(8, 12, 22, 205))
             cur_x = 4 + pad_x
             for j, (w, ww, wh, ox, oy) in enumerate(w_info):
                 tx = cur_x - ox
@@ -923,12 +942,15 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
 
 
 def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left", map_style="dark_vector", show_pill=True):
+    # Subtle top gradient scrim so the progress bar NEVER slices raw map text awkwardly
+    img.alpha_composite(_TOP_SCRIM, (0, 0))
+
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     d = ImageDraw.Draw(img)
 
-    bar_x0, bar_x1, bar_y = 90, W - 90, 108
+    bar_x0, bar_x1, bar_y = 90, W - 90, 96
     bar_h = 8
-    track_col = (15, 23, 42, 75) if map_style == "clean_editorial" else (255, 255, 255, 55)
+    track_col = (255, 255, 255, 65)
     d.rounded_rectangle([bar_x0, bar_y, bar_x1, bar_y + bar_h], radius=4, fill=track_col)
     fill_w = int((bar_x1 - bar_x0) * max(0.02, min(1.0, overall_progress)))
     if fill_w > 4:
@@ -944,8 +966,8 @@ def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left",
     px, py = 22, 8
     pw, ph = tw + px * 2, th + py * 2
     x0 = (W - pw) // 2
-    y0 = 130
-    d.rounded_rectangle([x0, y0, x0 + pw, y0 + ph], radius=ph // 2, fill=(10, 16, 30, 225), outline=(*accent, 225), width=2)
+    y0 = 118
+    d.rounded_rectangle([x0, y0, x0 + pw, y0 + ph], radius=ph // 2, fill=(10, 16, 30, 232), outline=(*accent, 225), width=2)
     d.text((x0 + px - bb[0], y0 + py - bb[1]), txt, font=font, fill=(255, 255, 255, 255))
 
 
@@ -1040,13 +1062,14 @@ def _prepare_beat_overlays(beat, idx, place_label):
 
 
 # ---------------------------------------------------------------------------
-# Genuine 3-Stage Geographic Fly-Over Camera + Intro & Outro Renderers
+# Zero-Ghosting Whip-Zoom Fly-Over Camera + Blurred Intro & Outro Renderers
 # ---------------------------------------------------------------------------
 
 def _get_fly_timing(side, prev_side):
+    """Snappy 0.62s geographic glide when switching sides, 0.48s on Beat 1."""
     if prev_side is not None and prev_side != side:
-        return 1.05
-    return 0.78
+        return 0.62
+    return 0.48
 
 
 def _crop_master_camera(master, cx, cy, crop_w, crop_h):
@@ -1058,29 +1081,39 @@ def _crop_master_camera(master, cx, cy, crop_w, crop_h):
     return master.crop((int(x0), int(y0), int(x0 + crop_w), int(y0 + crop_h))).resize((W, H), Image.Resampling.BILINEAR)
 
 
-def _render_hi_res_hold(hi_canvas, side, hold_p):
+def _render_hi_res_hold(hi_canvas, side, hold_p, snap_zoom=1.0):
     hw, hh = hi_canvas.size
-    scale = 1.0 - 0.08 * hold_p
-    cw = max(W, int(hw * scale))
-    ch = max(H, int(hh * scale))
+    scale = (1.0 - 0.08 * hold_p) * snap_zoom
+    cw = max(W, min(hw, int(hw * scale)))
+    ch = max(H, min(hh, int(hh * scale)))
     pan_dir = -1 if side == "left" else 1
-    dx = int(pan_dir * (hw - cw) * 0.30 * (hold_p - 0.5))
+    dx = int(pan_dir * (hw - cw) * 0.28 * (hold_p - 0.5))
     left = max(0, min(hw - cw, (hw - cw) // 2 + dx))
     top = max(0, min(hh - ch, (hh - ch) // 2))
     return hi_canvas.crop((left, top, left + cw, top + ch)).resize((W, H), Image.Resampling.BILINEAR)
 
 
-def _render_wide_bg(rig, bg_cache, p):
+def _render_wide_bg_blurred(rig, bg_cache, p):
+    """Clean softly-blurred wide map for Intro & Outro so foreground titles never clash with map pills."""
     if rig and rig.get("ok") and rig.get("master") is not None:
         master = rig["master"]
         wc = rig["cams"]["wide"]
         scale = 1.06 - 0.08 * ease_in_out(p)
-        return _crop_master_camera(master, wc["cx"], wc["cy"], wc["w"] * scale, wc["h"] * scale)
-    base_map = bg_cache.get("left") or Image.new("RGB", (W, H), (11, 18, 32))
-    return base_map.resize((W, H), Image.Resampling.BILINEAR)
+        frame = _crop_master_camera(master, wc["cx"], wc["cy"], wc["w"] * scale, wc["h"] * scale)
+    else:
+        base_map = bg_cache.get("left") or Image.new("RGB", (W, H), (11, 18, 32))
+        frame = base_map.resize((W, H), Image.Resampling.BILINEAR)
+    return frame.filter(ImageFilter.GaussianBlur(radius=10))
 
 
 def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration):
+    """
+    ZERO-GHOSTING Whip-Zoom Fly-Over:
+      - Phase 1 (0 -> fly_dur): Glides smoothly across master map (showing full states & ~KM arc),
+        ramping quick motion-blur ONLY in the final 0.08s as it dives into destination.
+      - Phase 2 (fly_dur -> duration): Clean snap directly onto razor-sharp hi_res canvas with
+        a crisp 0.14s settle-zoom — NEVER alpha-blends two mismatched map scales!
+    """
     hi_map = (rig.get("hi_res") or {}).get(side) if rig else None
 
     if rig and rig.get("ok") and rig.get("master") is not None:
@@ -1094,28 +1127,32 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
         src_cy = src_cam["cy"] - src_cam["h"] * 0.06 if (prev_side in cams) else wide_cam["cy"]
 
         fly_dur = _get_fly_timing(side, prev_side)
-        blend_dur = 0.24
-        blend_start = max(0.25, fly_dur - blend_dur)
 
         if t_local < fly_dur:
             p = ease_in_out(t_local / fly_dur)
-            arc = math.sin(math.pi * p) if (prev_side in cams and prev_side != side) else (1.0 - p) * 0.45
+            arc = math.sin(math.pi * p) if (prev_side in cams and prev_side != side) else (1.0 - p) * 0.42
             cx = src_cam["cx"] + (dst_cam["cx"] - src_cam["cx"]) * p
             cy = src_cy + (dst_cy - src_cy) * p
             base_w = src_cam["w"] + (dst_cam["w"] - src_cam["w"]) * p
             base_h = src_cam["h"] + (dst_cam["h"] - src_cam["h"]) * p
-            w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.92)
-            h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.92)
-            fly_frame = _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
-            if hi_map is not None and t_local >= blend_start:
-                alpha = ease_in_out((t_local - blend_start) / blend_dur)
-                hi_frame = _render_hi_res_hold(hi_map, side, 0.0)
-                return Image.blend(fly_frame, hi_frame, alpha)
-            return fly_frame
+            w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.90)
+            h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.90)
+            # Final 0.08s whip-dive zoom punch into destination (no double-exposure blend!)
+            rem = fly_dur - t_local
+            if rem < 0.08 and hi_map is not None:
+                dive = 1.0 - (rem / 0.08)
+                w_zoom *= (1.0 - 0.16 * dive)
+                h_zoom *= (1.0 - 0.16 * dive)
+                frame = _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
+                return frame.filter(ImageFilter.GaussianBlur(radius=3.5 * dive))
+            return _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
 
-        hold_p = ease_in_out((t_local - fly_dur) / max(0.2, duration - fly_dur))
+        t_land = t_local - fly_dur
+        hold_p = ease_in_out(t_land / max(0.2, duration - fly_dur))
         if hi_map is not None:
-            return _render_hi_res_hold(hi_map, side, hold_p)
+            # Crisp 0.14s punch-settle into hi_res
+            snap = 1.0 + 0.04 * (1.0 - ease_out_cubic(min(1.0, t_land / 0.14)))
+            return _render_hi_res_hold(hi_map, side, hold_p, snap_zoom=snap)
 
         zoom_factor = 1.0 - 0.065 * hold_p
         pan_dir = -1 if side == "left" else 1
@@ -1153,7 +1190,7 @@ def _paste_pop_scale(dst, overlay, cx, cy, progress):
 
 
 def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration, map_style="dark_vector"):
-    bg = _render_wide_bg(rig, bg_cache, t_local / max(0.1, duration)).convert("RGBA")
+    bg = _render_wide_bg_blurred(rig, bg_cache, t_local / max(0.1, duration)).convert("RGBA")
     bg.alpha_composite(_HEAVY_DIM_LIGHT if map_style == "clean_editorial" else _HEAVY_DIM_DARK)
 
     left_badge = intro_assets["left_badge"]
@@ -1162,24 +1199,24 @@ def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration, map_styl
     title_ov = intro_assets["title_ov"]
     sub_ov = intro_assets["sub_ov"]
 
-    p_slide = ease_out_back(min(1.0, t_local / 0.36))
+    p_slide = ease_out_back(min(1.0, t_local / 0.34))
     lx = int(-260 + (285 + 260) * p_slide)
     rx = int(W + 260 - (W + 260 - (W - 285)) * p_slide)
     bg.paste(left_badge, (lx - left_badge.width // 2, 820 - left_badge.height // 2), left_badge)
     bg.paste(right_badge, (rx - right_badge.width // 2, 820 - right_badge.height // 2), right_badge)
 
-    if t_local >= 0.18:
-        _paste_pop_scale(bg, vs_emblem, W // 2, 790, min(1.0, (t_local - 0.18) / 0.28))
-    if t_local >= 0.10 and title_ov is not None:
-        _paste_pop_scale(bg, title_ov, W // 2, 500, min(1.0, (t_local - 0.10) / 0.28))
-    if t_local >= 0.38 and sub_ov is not None:
-        _paste_pop_scale(bg, sub_ov, W // 2, 1170, min(1.0, (t_local - 0.38) / 0.26))
+    if t_local >= 0.16:
+        _paste_pop_scale(bg, vs_emblem, W // 2, 790, min(1.0, (t_local - 0.16) / 0.26))
+    if t_local >= 0.08 and title_ov is not None:
+        _paste_pop_scale(bg, title_ov, W // 2, 500, min(1.0, (t_local - 0.08) / 0.26))
+    if t_local >= 0.34 and sub_ov is not None:
+        _paste_pop_scale(bg, sub_ov, W // 2, 1170, min(1.0, (t_local - 0.34) / 0.24))
 
     return bg.convert("RGB")
 
 
 def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration, map_style="dark_vector"):
-    bg = _render_wide_bg(rig, bg_cache, 1.0 - t_local / max(0.1, duration)).convert("RGBA")
+    bg = _render_wide_bg_blurred(rig, bg_cache, 1.0 - t_local / max(0.1, duration)).convert("RGBA")
     bg.alpha_composite(_HEAVY_DIM_LIGHT if map_style == "clean_editorial" else _HEAVY_DIM_DARK)
 
     left_badge = outro_assets["left_badge"]
@@ -1188,15 +1225,15 @@ def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration, map_styl
     cta_top = outro_assets["cta_top"]
     cta_pill = outro_assets["cta_pill"]
 
-    p_in = min(1.0, t_local / 0.32)
+    p_in = min(1.0, t_local / 0.28)
     _paste_pop_scale(bg, left_badge, 285, 840, p_in)
     _paste_pop_scale(bg, right_badge, W - 285, 840, p_in)
-    if t_local >= 0.14:
-        _paste_pop_scale(bg, vs_emblem, W // 2, 810, min(1.0, (t_local - 0.14) / 0.26))
-    if t_local >= 0.08 and cta_top is not None:
-        _paste_pop_scale(bg, cta_top, W // 2, 515, min(1.0, (t_local - 0.08) / 0.28))
-    if t_local >= 0.32 and cta_pill is not None:
-        _paste_pop_scale(bg, cta_pill, W // 2, 1210, min(1.0, (t_local - 0.32) / 0.26))
+    if t_local >= 0.12:
+        _paste_pop_scale(bg, vs_emblem, W // 2, 810, min(1.0, (t_local - 0.12) / 0.24))
+    if t_local >= 0.06 and cta_top is not None:
+        _paste_pop_scale(bg, cta_top, W // 2, 515, min(1.0, (t_local - 0.06) / 0.24))
+    if t_local >= 0.28 and cta_pill is not None:
+        _paste_pop_scale(bg, cta_pill, W // 2, 1210, min(1.0, (t_local - 0.28) / 0.24))
 
     return bg.convert("RGB")
 
@@ -1204,7 +1241,7 @@ def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration, map_styl
 def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_beats, prev_side=None, map_style="dark_vector"):
     side = beat.get("side", "left")
     fly_dur = _get_fly_timing(side, prev_side)
-    pop_t = max(0.55, fly_dur - 0.07)
+    pop_t = fly_dur
 
     cam_frame = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
     img = cam_frame.convert("RGBA")
@@ -1215,42 +1252,42 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
     total_rounds = max(1, (total_beats + 1) // 2)
     cur_round = min(total_rounds, (beat_idx // 2) + 1)
     overall_p = (beat_idx + (t_local / max(0.1, duration))) / float(max(1, total_beats))
-    # Hide ROUND pill while wide fly-over arc is active so it NEVER overlaps map labels
     _draw_round_hud(
         img, cur_round, total_rounds, overall_p,
-        side=side, map_style=map_style, show_pill=(t_local >= pop_t - 0.10),
+        side=side, map_style=map_style, show_pill=(t_local >= pop_t),
     )
 
     asset = beat.get("_asset")
     if asset is not None and t_local >= pop_t:
-        ep = min(1.0, (t_local - pop_t) / 0.24)
-        _paste_pop_scale(img, asset, W // 2, 495, ep)
+        ep = min(1.0, (t_local - pop_t) / 0.22)
+        _paste_pop_scale(img, asset, W // 2, 485, ep)
 
     kicker_pill = beat.get("_kicker_pill")
     brush_main = beat.get("_brush_main")
     sparks_main = beat.get("_sparks_main")
     outline_main = beat.get("_outline_main")
 
-    if kicker_pill is not None and t_local >= pop_t + 0.06:
-        kp = min(1.0, (t_local - (pop_t + 0.06)) / 0.18)
+    if kicker_pill is not None and t_local >= pop_t + 0.04:
+        kp = min(1.0, (t_local - (pop_t + 0.04)) / 0.16)
         _paste_pop_scale(img, kicker_pill, W // 2, 1365, kp)
 
-    if t_local >= pop_t + 0.10:
-        tp_txt = min(1.0, (t_local - (pop_t + 0.10)) / 0.22)
+    if t_local >= pop_t + 0.08:
+        tp_txt = min(1.0, (t_local - (pop_t + 0.08)) / 0.20)
         anchor_y = 1465
         if brush_main is not None:
             bx = (W - brush_main.width) // 2
             by = anchor_y - brush_main.height // 2
             _paste_wipe_left_to_right(img, brush_main, bx, by, tp_txt)
-            if sparks_main is not None and t_local >= pop_t + 0.26:
-                sp = min(1.0, (t_local - (pop_t + 0.26)) / 0.14)
+            if sparks_main is not None and t_local >= pop_t + 0.22:
+                sp = min(1.0, (t_local - (pop_t + 0.22)) / 0.14)
                 _paste_pop_scale(img, sparks_main, bx + brush_main.width // 2, by + brush_main.height // 2, sp)
         elif outline_main is not None:
             _paste_pop_scale(img, outline_main, W // 2, anchor_y, tp_txt)
 
+    # Captions ONLY appear after landing (t_local >= pop_t) so they NEVER collide with fly-over map/KM badge!
     cap_sprites = beat.get("_caption_sprites") or []
-    if cap_sprites:
-        cap_p = max(0.0, min(0.999, (t_local - 0.06) / max(0.25, duration - 0.16)))
+    if cap_sprites and t_local >= pop_t:
+        cap_p = max(0.0, min(0.999, (t_local - pop_t) / max(0.25, duration - pop_t - 0.08)))
         sp_idx = int(cap_p * len(cap_sprites))
         cap_img = cap_sprites[sp_idx]
         cx = (W - cap_img.width) // 2
@@ -1260,7 +1297,7 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
     return img.convert("RGB")
 
 
-def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, whoosh_path=None, whoosh_vol=0.28, pop_path=None, pop_delay_ms=560):
+def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, vo_delay_ms=0, whoosh_path=None, whoosh_vol=0.28, pop_path=None, pop_delay_ms=560):
     cmd = [
         "ffmpeg", "-y",
         "-f", "rawvideo", "-vcodec", "rawvideo",
@@ -1273,7 +1310,8 @@ def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, whoosh_
 
     if audio_path and os.path.exists(audio_path):
         cmd += ["-i", audio_path]
-        filter_parts.append(f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,apad[vo]")
+        delay_f = f",adelay={int(vo_delay_ms)}|{int(vo_delay_ms)}" if vo_delay_ms > 0 else ""
+        filter_parts.append(f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo{delay_f},apad[vo]")
         mix_labels.append("[vo]")
         in_idx += 1
     else:
@@ -1285,7 +1323,7 @@ def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, whoosh_
     if whoosh_path and os.path.exists(whoosh_path):
         cmd += ["-i", whoosh_path]
         filter_parts.append(
-            f"[{in_idx}:a]atrim=0:0.75,afade=t=out:st=0.40:d=0.35,volume={whoosh_vol:.2f},"
+            f"[{in_idx}:a]atrim=0:0.55,afade=t=out:st=0.28:d=0.27,volume={whoosh_vol:.2f},"
             f"aresample=44100,aformat=channel_layouts=stereo[whoosh]"
         )
         mix_labels.append("[whoosh]")
@@ -1336,7 +1374,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
 
     side_labels = _parse_side_labels(data)
     map_style = resolve_map_style(script_json_path, data, cli_style=cli_style)
-    print(f"[Versus Studio v7.3] Style='{map_style}' · Building clean state/country map rig for {side_labels[0]} vs {side_labels[1]}...")
+    print(f"[Versus Studio v8] Style='{map_style}' · Building zero-ghosting map rig for {side_labels[0]} vs {side_labels[1]}...")
 
     rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H, map_style=map_style)
     bg_cache = {}
@@ -1364,8 +1402,8 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
     temp_dir = tempfile.mkdtemp(prefix="versus_")
     segment_files = []
 
-    # --- 1. VIRAL 1.5s INTRO HOOK ---
-    intro_dur = 1.55
+    # --- 1. VIRAL 1.45s INTRO HOOK (Clean Blurred Map BG) ---
+    intro_dur = 1.45
     intro_assets = {
         "left_badge": left_badge,
         "right_badge": right_badge,
@@ -1383,7 +1421,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         whoosh_path=WHOOSH_SFX if has_whoosh else None,
         whoosh_vol=0.45,
         pop_path=pop_sfx,
-        pop_delay_ms=180,
+        pop_delay_ms=160,
     )
     segment_files.append(intro_mp4)
     dist_info = f" (~{int(round(rig['distance_km'])):,} km)" if rig.get("distance_km") else ""
@@ -1393,7 +1431,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
     prev_side = None
     total_beats = len(beats)
     bgm_label = "CUSTOM-BGM" if is_custom_bgm else "BUILT-IN-BGM"
-    print(f"[Versus Studio v7.3] Rendering {total_beats} beats ({map_style} + Clean States + Zoomed Hero + {bgm_label})...")
+    print(f"[Versus Studio v8] Rendering {total_beats} beats ({map_style} + Whip-Zoom + Synced VO/Captions + {bgm_label})...")
 
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
@@ -1403,7 +1441,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         img_path = b.get("image")
         query = b.get("image_query") or f"{title} {place_label}".strip()
         if not img_path or not os.path.exists(img_path):
-            auto_img = os.path.join(WORK_DIR, f"elem6_{abs(hash(query)) % 999999}.png")
+            auto_img = os.path.join(WORK_DIR, f"elem8_{abs(hash(query)) % 999999}.png")
             img_path = auto_fetch_image(query, auto_img, fallback_query=title, strip_places=side_labels)
         asset_img, is_cutout = load_premium_element(img_path, side=side, query=query)
         b["_asset"] = asset_img
@@ -1412,13 +1450,17 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         vo_text = b.get("vo", "")
         vo_audio = os.path.join(temp_dir, f"vo_{idx}.mp3")
         audio_path = auto_generate_tts(vo_text, vo_audio)
-        dur = get_audio_duration(audio_path, float(b.get("duration", 2.8)))
+        vo_dur = get_audio_duration(audio_path, float(b.get("duration", 2.4)))
+
+        fly_dur = _get_fly_timing(side, prev_side)
+        # Delay VO slightly (0.35s) so narration lands cleanly right as camera arrives (zero early mismatch)
+        vo_delay_ms = int(min(360, fly_dur * 580)) if (audio_path and os.path.exists(audio_path)) else 0
+        dur = max(fly_dur + 1.45, vo_dur + (vo_delay_ms / 1000.0))
 
         seg_mp4 = os.path.join(temp_dir, f"seg_{idx}.mp4")
         use_whoosh = has_whoosh and (idx == 0 or side != prev_side)
         use_pop = bool(b["_asset"] is not None and pop_sfx and os.path.exists(pop_sfx))
-        fly_dur = _get_fly_timing(side, prev_side)
-        pop_delay_ms = int(max(550, (fly_dur - 0.07) * 1000))
+        pop_delay_ms = int(fly_dur * 1000)
         frames = max(1, int(dur * FPS))
 
         _encode_segment(
@@ -1426,6 +1468,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
             frames,
             seg_mp4,
             audio_path=audio_path,
+            vo_delay_ms=vo_delay_ms,
             whoosh_path=WHOOSH_SFX if use_whoosh else None,
             whoosh_vol=0.28,
             pop_path=pop_sfx if use_pop else None,
@@ -1439,10 +1482,10 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         has_aud = ("VO" + sfx_tag) if (audio_path and os.path.exists(audio_path)) else "MUTE"
         print(f"  - Beat {idx + 1}/{total_beats} [{side}] '{title}' ({vis_tag}, {has_aud}, {dur:.1f}s)")
 
-    # --- 3. CRISP 2.2s OUTRO CTA ---
+    # --- 3. CRISP 2.3s OUTRO CTA (Clean Blurred Map BG, Zero 2s Freeze!) ---
     outro_vo_path = os.path.join(temp_dir, "vo_outro.mp3")
-    outro_audio = auto_generate_tts("आप किसको चुनेंगे? कमेंट में ज़रूर बताना!", outro_vo_path)
-    outro_dur = max(2.2, get_audio_duration(outro_audio, 2.3))
+    outro_audio = auto_generate_tts("आप किसको चुनेंगे? कमेंट में बताओ!", outro_vo_path)
+    outro_dur = min(2.6, max(2.0, get_audio_duration(outro_audio, 2.2) + 0.15))
     outro_assets = {
         "left_badge": left_badge,
         "right_badge": right_badge,
@@ -1460,7 +1503,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         whoosh_path=WHOOSH_SFX if has_whoosh else None,
         whoosh_vol=0.32,
         pop_path=pop_sfx,
-        pop_delay_ms=260,
+        pop_delay_ms=220,
     )
     segment_files.append(outro_mp4)
     print(f"  - Outro CTA: 'WHO WINS? COMMENT YOUR PICK!' ({outro_dur:.1f}s)")
@@ -1527,7 +1570,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         os.replace(tmp_out, output_mp4)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
-    print(f"Rendered Versus Studio v7.3 ({map_style}) video: {output_mp4}")
+    print(f"Rendered Versus Studio v8 ({map_style}) video: {output_mp4}")
 
 
 if __name__ == "__main__":

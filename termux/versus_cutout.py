@@ -13,7 +13,7 @@ MODEL_DIR = os.path.join(BASE_DIR, "_versus_cache", "models")
 os.makedirs(CACHE_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/6.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/8.0 (contact: local-render)"}
 _LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
 _BICUBIC = getattr(getattr(Image, "Resampling", Image), "BICUBIC")
 _U2NETP_SESSION = None
@@ -26,12 +26,19 @@ LANDMARK_KEYWORDS = (
     "gateway of india", "red fort", "qutub minar", "burj khalifa", "manali", "spiti",
     "baga", "palolem", "snow", "hill", "hills", "himalaya", "nightlife", "club",
     "eiffel", "shibuya", "tokyo tower", "n seoul tower", "darwaza", "mahal", "trek", "trekking",
+    "market", "bazaar", "festival", "dance", "bhangra", "garba", "ghoomar", "lavani",
 )
 
 WIDE_OBJECT_KEYWORDS = (
     "rupee", "yen", "won", "dollar", "euro", "pound", "note", "banknote",
     "currency", "bill", "train", "shinkansen", "vande bharat", "express",
     "car", "sedan", "suv", "bike", "motorcycle", "scooter", "scooty",
+)
+
+TALL_OBJECT_KEYWORDS = (
+    "glass", "lassi", "chaas", "buttermilk", "drink", "juice", "chai", "tea",
+    "coffee", "cup", "bottle", "smartphone", "phone", "iphone", "galaxy",
+    "saree", "lehenga", "ghagra", "attire", "woman", "dancer",
 )
 
 PRODUCT_QUERY_KEYWORDS = (
@@ -45,6 +52,8 @@ PERSON_QUERY_KEYWORDS = (
     "actor", "actress", "cricketer", "singer", "leader", "pm", "president",
     "founder", "ceo", "king", "queen", "hero", "player", "star", "bollywood",
     "khan", "kohli", "dhoni", "modi", "sachin", "amitabh", "shah rukh",
+    "woman", "girl", "dancer", "chori", "porgi", "saree", "ghagra", "bhangra",
+    "garba", "ghoomar", "lavani",
 )
 
 BIO_REJECT_WORDS = (
@@ -93,6 +102,11 @@ def is_wide_object_query(query):
     return any(k in q for k in WIDE_OBJECT_KEYWORDS)
 
 
+def is_tall_object_query(query):
+    q = str(query or "").lower()
+    return any(k in q for k in TALL_OBJECT_KEYWORDS)
+
+
 def is_product_query(query):
     q = str(query or "").lower()
     return any(k in q for k in PRODUCT_QUERY_KEYWORDS)
@@ -104,7 +118,6 @@ def is_person_query(query):
 
 
 def is_rejected_biography(title, description, query):
-    """Prevent food/vehicle queries (like 'Siddu') from matching human biographies."""
     if is_person_query(query):
         return False
     blob = f"{title or ''} {description or ''}".lower()
@@ -112,10 +125,6 @@ def is_rejected_biography(title, description, query):
 
 
 def is_rejected_corporate_building(title, url_or_name, description, query):
-    """
-    Prevent smartphone/car/product queries (like 'Lava smartphone') from
-    matching corporate headquarters / office building photos.
-    """
     if is_landmark_query(query):
         return False
     if not is_product_query(query):
@@ -124,15 +133,22 @@ def is_rejected_corporate_building(title, url_or_name, description, query):
     if any(k in url_blob for k in BUILDING_REJECT_WORDS):
         return True
     desc_low = str(description or "").lower()
-    # If Wikipedia page is the company itself AND thumbnail has building/office cues
     if any(c in desc_low for c in ("company", "corporation", "manufacturer", "conglomerate", "multinational")):
         if any(b in url_blob for b in ("hq", "office", "building", "campus", "tower", "noida", "seoul", "head")):
             return True
     return False
 
 
+def is_mismatched_market_photo(title, url_or_name, query):
+    """Prevent market/bazaar queries from returning empty daytime bridges/riverfronts."""
+    q = str(query or "").lower()
+    if not any(w in q for w in ("market", "bazaar", "shopping")):
+        return False
+    blob = f"{title or ''} {url_or_name or ''}".lower()
+    return any(b in blob for b in ("riverfront", "bridge", "dam", "highway", "flyover", "canal"))
+
+
 def strip_to_object_nouns(query, strip_places=None):
-    """Strip places/filler adjectives so Wikimedia Commons PNG search hits real cutouts."""
     q = str(query or "")
     if strip_places:
         for pl in strip_places:
@@ -146,7 +162,6 @@ def strip_to_object_nouns(query, strip_places=None):
 
 
 def looks_like_map_or_diagram(img_or_path):
-    """Visual pixel heuristic to reject flat-colored route maps / diagrams."""
     try:
         img = Image.open(img_or_path) if isinstance(img_or_path, str) else img_or_path
         small = img.convert("RGB").resize((96, 96), Image.Resampling.BILINEAR)
@@ -184,7 +199,6 @@ def looks_like_map_or_diagram(img_or_path):
 
 
 def has_real_transparency(img):
-    """Reject fake checkerboard JPGs; accept only true transparent RGBA cutouts."""
     if img is None:
         return False
     if img.mode not in ("RGBA", "LA") and "transparency" not in img.info:
@@ -210,7 +224,6 @@ def has_real_transparency(img):
 
 
 def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_places=None):
-    """Search Wikimedia Commons directly for real transparent PNG cutouts."""
     candidates = []
     for raw_q in (query, fallback_query):
         if not raw_q:
@@ -244,6 +257,8 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
                 if is_bad_thumbnail(title) or is_rejected_biography(title, "", query):
                     continue
                 if is_rejected_corporate_building(title, title, "", query):
+                    continue
+                if is_mismatched_market_photo(title, title, query):
                     continue
                 infos = p.get("imageinfo") or []
                 if not infos:
@@ -279,7 +294,6 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
 
 
 def fetch_commons_scored_photo(query, out_path, fallback_query=None):
-    """High-precision Wikimedia Commons photo search with token scoring + HQ/bio/map rejection."""
     queries = []
     for raw_q in (query, fallback_query):
         cq = re.sub(
@@ -310,6 +324,8 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                 if is_bad_thumbnail(title) or is_rejected_biography(title, "", clean_q):
                     continue
                 if is_rejected_corporate_building(title, title, "", clean_q):
+                    continue
+                if is_mismatched_market_photo(title, title, clean_q):
                     continue
                 infos = p.get("imageinfo") or []
                 if not infos:
@@ -506,7 +522,7 @@ def remove_bg_via_hf_space(img_bytes):
                         },
                         method="POST",
                     )
-                    with urllib.request.urlopen(req, timeout=8) as resp:
+                    with urllib.request.urlopen(req, timeout=6) as resp:
                         up = json.loads(resp.read().decode("utf-8"))
                     if isinstance(up, list) and up:
                         uploaded_path = up[0]
@@ -527,7 +543,7 @@ def remove_bg_via_hf_space(img_bytes):
                 headers={**HEADERS, "Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(call_req, timeout=8) as resp:
+            with urllib.request.urlopen(call_req, timeout=6) as resp:
                 call_res = json.loads(resp.read().decode("utf-8"))
             event_id = call_res.get("event_id")
             if not event_id:
@@ -538,7 +554,7 @@ def remove_bg_via_hf_space(img_bytes):
                 headers=HEADERS,
             )
             out_url = None
-            with urllib.request.urlopen(sse_req, timeout=14) as resp:
+            with urllib.request.urlopen(sse_req, timeout=10) as resp:
                 raw_sse = resp.read().decode("utf-8", errors="ignore")
             for line in raw_sse.splitlines():
                 if not line.startswith("data:"):
@@ -565,7 +581,7 @@ def remove_bg_via_hf_space(img_bytes):
                 continue
 
             dl_req = urllib.request.Request(out_url, headers=HEADERS)
-            with urllib.request.urlopen(dl_req, timeout=10) as ir:
+            with urllib.request.urlopen(dl_req, timeout=8) as ir:
                 out_img = Image.open(io.BytesIO(ir.read())).convert("RGBA")
             if has_real_transparency(out_img):
                 return out_img
@@ -574,7 +590,7 @@ def remove_bg_via_hf_space(img_bytes):
     return None
 
 
-def remove_plain_bg_offline(img, thresh=34):
+def remove_plain_bg_offline(img, thresh=44):
     rgba = img.convert("RGBA")
     w, h = rgba.size
     if w < 32 or h < 32:
@@ -595,9 +611,11 @@ def remove_plain_bg_offline(img, thresh=34):
     similar = sum(
         1
         for (r, g, b, _) in corners
-        if abs(r - r0) < 30 and abs(g - g0) < 30 and abs(b - b0) < 30
+        if abs(r - r0) < 38 and abs(g - g0) < 38 and abs(b - b0) < 38
     )
-    if similar < 3:
+    # Also accept bright studio backgrounds (white/cream/light-gray)
+    bright_studio = sum(1 for (r, g, b, _) in corners if r > 185 and g > 185 and b > 185)
+    if similar < 3 and bright_studio < 3:
         return rgba
 
     for xy in ((0, 0), (ww - 1, 0), (0, wh - 1), (ww - 1, wh - 1)):
@@ -682,6 +700,13 @@ def make_sticker_cutout(img, side="left", max_size=(620, 440), outline_px=10, sh
 
 
 def make_floating_sticker_card(img, side="left", query="", target_size=(540, 360)):
+    """
+    Aspect-safe floating sticker card:
+      - Wide objects (banknotes, trains, cars): contain within 580x340 (never crop edges)
+      - Tall objects (glasses of lassi/chaas, smartphones, portraits/attire): contain within
+        420x420 so glass rims / heads / full attire NEVER get brutally cropped!
+      - Standard landscape photos: clean 540x360 rounded editorial frame.
+    """
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     rgb = img.convert("RGB")
     aspect = rgb.width / float(max(1, rgb.height))
@@ -690,6 +715,10 @@ def make_floating_sticker_card(img, side="left", query="", target_size=(540, 360
         photo = ImageOps.contain(rgb, (580, 340), _LANCZOS).convert("RGBA")
         cw, ch = photo.size
         radius = 18
+    elif aspect <= 0.85 or is_tall_object_query(query):
+        photo = ImageOps.contain(rgb, (440, 410), _LANCZOS).convert("RGBA")
+        cw, ch = photo.size
+        radius = 24
     else:
         cw, ch = target_size
         photo = ImageOps.fit(rgb, (cw, ch), _LANCZOS).convert("RGBA")
@@ -739,7 +768,7 @@ def prepare_versus_subject(image_path, query="", side="left", max_size=(620, 440
         mtime = int(os.path.getmtime(image_path))
     except Exception:
         mtime = 0
-    key_raw = f"v3|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
+    key_raw = f"v4|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
     key = hashlib.md5(key_raw.encode("utf-8")).hexdigest()
     cached_cut = os.path.join(CACHE_DIR, f"{key}_cut.png")
     cached_card = os.path.join(CACHE_DIR, f"{key}_card.png")
