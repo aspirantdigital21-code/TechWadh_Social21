@@ -71,7 +71,7 @@ STYLE_CFG_PATHS = (
     os.path.join(BASE_DIR, "versus_map_style.json"),
 )
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/7.2 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/7.3 (contact: local-render)"}
 _FONT_CACHE = {}
 _DIM_LAYER_DARK = Image.new("RGBA", (W, H), (4, 8, 18, 20))
 _DIM_LAYER_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 10))
@@ -922,17 +922,20 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
     return sprites
 
 
-def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left", map_style="dark_vector"):
+def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left", map_style="dark_vector", show_pill=True):
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     d = ImageDraw.Draw(img)
 
-    bar_x0, bar_x1, bar_y = 90, W - 90, 118
+    bar_x0, bar_x1, bar_y = 90, W - 90, 108
     bar_h = 8
     track_col = (15, 23, 42, 75) if map_style == "clean_editorial" else (255, 255, 255, 55)
     d.rounded_rectangle([bar_x0, bar_y, bar_x1, bar_y + bar_h], radius=4, fill=track_col)
     fill_w = int((bar_x1 - bar_x0) * max(0.02, min(1.0, overall_progress)))
     if fill_w > 4:
         d.rounded_rectangle([bar_x0, bar_y, bar_x0 + fill_w, bar_y + bar_h], radius=4, fill=(*accent, 245))
+
+    if not show_pill:
+        return
 
     txt = f"ROUND {round_idx} / {total_rounds}"
     font = get_font(26)
@@ -941,7 +944,7 @@ def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left",
     px, py = 22, 8
     pw, ph = tw + px * 2, th + py * 2
     x0 = (W - pw) // 2
-    y0 = 140
+    y0 = 130
     d.rounded_rectangle([x0, y0, x0 + pw, y0 + ph], radius=ph // 2, fill=(10, 16, 30, 225), outline=(*accent, 225), width=2)
     d.text((x0 + px - bb[0], y0 + py - bb[1]), txt, font=font, fill=(255, 255, 255, 255))
 
@@ -1041,7 +1044,6 @@ def _prepare_beat_overlays(beat, idx, place_label):
 # ---------------------------------------------------------------------------
 
 def _get_fly_timing(side, prev_side):
-    """Genuine fly-over duration: 1.05s across real distance when switching sides, 0.78s on Beat 1."""
     if prev_side is not None and prev_side != side:
         return 1.05
     return 0.78
@@ -1058,7 +1060,7 @@ def _crop_master_camera(master, cx, cy, crop_w, crop_h):
 
 def _render_hi_res_hold(hi_canvas, side, hold_p):
     hw, hh = hi_canvas.size
-    scale = 1.0 - 0.075 * hold_p
+    scale = 1.0 - 0.08 * hold_p
     cw = max(W, int(hw * scale))
     ch = max(H, int(hh * scale))
     pan_dir = -1 if side == "left" else 1
@@ -1079,12 +1081,6 @@ def _render_wide_bg(rig, bg_cache, p):
 
 
 def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration):
-    """
-    Genuine 3-stage geographic fly-over:
-      1. Pulls out into high regional arc (showing full states & real ~KM distance arc)
-      2. Glides smoothly across the actual landmass between Left & Right
-      3. Settles and softly crossfades (final 0.24s) into the razor-sharp regional hi_res canvas
-    """
     hi_map = (rig.get("hi_res") or {}).get(side) if rig else None
 
     if rig and rig.get("ok") and rig.get("master") is not None:
@@ -1103,7 +1099,6 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
 
         if t_local < fly_dur:
             p = ease_in_out(t_local / fly_dur)
-            # High arc pulls out cleanly to show full intermediate states + distance badge
             arc = math.sin(math.pi * p) if (prev_side in cams and prev_side != side) else (1.0 - p) * 0.45
             cx = src_cam["cx"] + (dst_cam["cx"] - src_cam["cx"]) * p
             cy = src_cy + (dst_cy - src_cy) * p
@@ -1220,7 +1215,11 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
     total_rounds = max(1, (total_beats + 1) // 2)
     cur_round = min(total_rounds, (beat_idx // 2) + 1)
     overall_p = (beat_idx + (t_local / max(0.1, duration))) / float(max(1, total_beats))
-    _draw_round_hud(img, cur_round, total_rounds, overall_p, side=side, map_style=map_style)
+    # Hide ROUND pill while wide fly-over arc is active so it NEVER overlaps map labels
+    _draw_round_hud(
+        img, cur_round, total_rounds, overall_p,
+        side=side, map_style=map_style, show_pill=(t_local >= pop_t - 0.10),
+    )
 
     asset = beat.get("_asset")
     if asset is not None and t_local >= pop_t:
@@ -1337,7 +1336,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
 
     side_labels = _parse_side_labels(data)
     map_style = resolve_map_style(script_json_path, data, cli_style=cli_style)
-    print(f"[Versus Studio v7.2] Style='{map_style}' · Building genuine map rig for {side_labels[0]} vs {side_labels[1]}...")
+    print(f"[Versus Studio v7.3] Style='{map_style}' · Building clean state/country map rig for {side_labels[0]} vs {side_labels[1]}...")
 
     rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H, map_style=map_style)
     bg_cache = {}
@@ -1394,7 +1393,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
     prev_side = None
     total_beats = len(beats)
     bgm_label = "CUSTOM-BGM" if is_custom_bgm else "BUILT-IN-BGM"
-    print(f"[Versus Studio v7.2] Rendering {total_beats} beats ({map_style} + Genuine Fly-Over + HUD + {bgm_label})...")
+    print(f"[Versus Studio v7.3] Rendering {total_beats} beats ({map_style} + Clean States + Zoomed Hero + {bgm_label})...")
 
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
@@ -1528,7 +1527,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         os.replace(tmp_out, output_mp4)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
-    print(f"Rendered Versus Studio v7.2 ({map_style}) video: {output_mp4}")
+    print(f"Rendered Versus Studio v7.3 ({map_style}) video: {output_mp4}")
 
 
 if __name__ == "__main__":

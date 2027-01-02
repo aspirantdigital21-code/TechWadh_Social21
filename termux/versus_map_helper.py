@@ -12,9 +12,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAP_CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
 os.makedirs(MAP_CACHE_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/7.2 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/7.3 (contact: local-render)"}
 TILE_SZ = 512
-RIG_VERSION = "v7_genuine"
+RIG_VERSION = "v7_clean_states"
 
 VALID_MAP_STYLES = ("dark_vector", "clean_editorial", "dof_satellite")
 MAP_STYLE_ALIASES = {
@@ -32,6 +32,89 @@ MAP_STYLE_ALIASES = {
     "dof_satellite": "dof_satellite",
     "3d_satellite": "dof_satellite",
 }
+
+# Clean macro-only gazetteer: ONLY Countries, Indian States/UTs & Major Seas (ZERO small towns/cities!)
+# Tuple: (LABEL, lon, lat, kind) where kind in ("country", "state", "water")
+MACRO_GEO_LABELS = (
+    # --- Indian States & Major UTs ---
+    ("JAMMU & KASHMIR", 75.10, 33.65, "state"),
+    ("LADAKH", 77.60, 34.15, "state"),
+    ("HIMACHAL PRADESH", 77.10, 31.95, "state"),
+    ("PUNJAB", 75.45, 30.85, "state"),
+    ("UTTARAKHAND", 79.15, 30.15, "state"),
+    ("HARYANA", 76.10, 29.15, "state"),
+    ("DELHI", 77.20, 28.62, "state"),
+    ("RAJASTHAN", 73.85, 26.85, "state"),
+    ("UTTAR PRADESH", 80.75, 26.95, "state"),
+    ("BIHAR", 85.75, 25.65, "state"),
+    ("SIKKIM", 88.55, 27.55, "state"),
+    ("ARUNACHAL PRADESH", 94.75, 28.15, "state"),
+    ("ASSAM", 92.85, 26.25, "state"),
+    ("NAGALAND", 94.55, 26.15, "state"),
+    ("MANIPUR", 93.90, 24.75, "state"),
+    ("MIZORAM", 92.90, 23.30, "state"),
+    ("TRIPURA", 91.75, 23.85, "state"),
+    ("MEGHALAYA", 91.35, 25.55, "state"),
+    ("WEST BENGAL", 87.85, 23.65, "state"),
+    ("JHARKHAND", 85.45, 23.60, "state"),
+    ("ODISHA", 84.85, 20.45, "state"),
+    ("CHHATTISGARH", 82.05, 21.35, "state"),
+    ("MADHYA PRADESH", 78.25, 23.45, "state"),
+    ("GUJARAT", 71.65, 22.35, "state"),
+    ("MAHARASHTRA", 75.85, 19.35, "state"),
+    ("GOA", 74.05, 15.35, "state"),
+    ("TELANGANA", 79.15, 17.85, "state"),
+    ("ANDHRA PRADESH", 79.85, 15.65, "state"),
+    ("KARNATAKA", 75.85, 14.85, "state"),
+    ("KERALA", 76.45, 10.45, "state"),
+    ("TAMIL NADU", 78.55, 11.15, "state"),
+    # --- Countries (South Asia + Global) ---
+    ("INDIA", 79.00, 22.50, "country"),
+    ("PAKISTAN", 69.80, 30.20, "country"),
+    ("PAKISTAN", 73.65, 31.85, "country"),  # Border anchor for zoomed Punjab/NW India views
+    ("CHINA", 103.50, 35.50, "country"),
+    ("NEPAL", 84.10, 28.35, "country"),
+    ("BHUTAN", 90.40, 27.45, "country"),
+    ("BANGLADESH", 90.35, 23.85, "country"),
+    ("SRI LANKA", 80.75, 7.85, "country"),
+    ("MYANMAR", 96.60, 21.50, "country"),
+    ("AFGHANISTAN", 66.20, 33.90, "country"),
+    ("IRAN", 53.80, 32.40, "country"),
+    ("OMAN", 56.80, 21.00, "country"),
+    ("UAE", 54.30, 24.10, "country"),
+    ("SAUDI ARABIA", 45.00, 24.00, "country"),
+    ("JAPAN", 138.25, 36.50, "country"),
+    ("SOUTH KOREA", 127.80, 36.30, "country"),
+    ("NORTH KOREA", 127.20, 40.10, "country"),
+    ("TAIWAN", 121.00, 23.70, "country"),
+    ("THAILAND", 101.00, 15.50, "country"),
+    ("VIETNAM", 106.30, 16.50, "country"),
+    ("INDONESIA", 113.90, -1.50, "country"),
+    ("MALAYSIA", 102.20, 4.20, "country"),
+    ("PHILIPPINES", 122.00, 12.80, "country"),
+    ("AUSTRALIA", 134.00, -25.00, "country"),
+    ("RUSSIA", 95.00, 61.50, "country"),
+    ("KAZAKHSTAN", 67.00, 48.00, "country"),
+    ("TURKEY", 35.20, 39.00, "country"),
+    ("UNITED KINGDOM", -2.00, 54.00, "country"),
+    ("FRANCE", 2.20, 46.60, "country"),
+    ("GERMANY", 10.40, 51.10, "country"),
+    ("ITALY", 12.60, 42.80, "country"),
+    ("SPAIN", -3.70, 40.40, "country"),
+    ("USA", -98.50, 39.50, "country"),
+    ("CANADA", -106.00, 56.50, "country"),
+    ("MEXICO", -102.50, 23.60, "country"),
+    ("BRAZIL", -51.90, -14.20, "country"),
+    ("ARGENTINA", -64.00, -34.00, "country"),
+    ("EGYPT", 30.80, 26.80, "country"),
+    ("SOUTH AFRICA", 24.50, -29.00, "country"),
+    # --- Major Seas / Oceans ---
+    ("ARABIAN SEA", 66.50, 16.50, "water"),
+    ("ARABIAN SEA", 70.60, 20.60, "water"),  # Near Gujarat coast when zoomed
+    ("BAY OF BENGAL", 88.00, 15.00, "water"),
+    ("INDIAN OCEAN", 78.00, 2.00, "water"),
+    ("SEA OF JAPAN", 134.50, 39.50, "water"),
+)
 
 
 def normalize_map_style(style):
@@ -156,7 +239,7 @@ def _render_fallback_grid(width, height, map_style="dark_vector"):
     return img
 
 
-def _apply_cinematic_vignette(img_rgba, strength=70, color_rgb=(4, 8, 18)):
+def _apply_cinematic_vignette(img_rgba, strength=65, color_rgb=(4, 8, 18)):
     w, h = img_rgba.size
     sw, sh = 180, 180
     vig = Image.new("L", (sw, sh), 0)
@@ -177,14 +260,9 @@ def _apply_cinematic_vignette(img_rgba, strength=70, color_rgb=(4, 8, 18)):
 
 def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector"):
     """
-    Fetch 100% free, NO-API-KEY Esri ArcGIS styled map tiles with CRISP neighboring
-    state/country borders & readable place labels across ALL 3 modern styles:
-      1. dark_vector:     Esri World_Dark_Gray_Base (navy matte) + crisp bright
-                          World_Boundaries_and_Places overlay (sharp borders & white state/country names)
-      2. clean_editorial: Esri World_Light_Gray_Base (warm paper) + boosted dark-ink
-                          World_Light_Gray_Reference overlay
-      3. dof_satellite:   Esri World_Imagery (cool blue grade + DoF blur) + UNBLURRED crisp
-                          World_Boundaries_and_Places overlay on top
+    Fetch 100% free, NO-API-KEY, LABEL-FREE base map tiles (ZERO small-town spam!).
+    Borders & coastlines come cleanly from Esri Base tiles; State & Country names are
+    drawn natively in razor-sharp typography by _draw_macro_geo_labels().
     """
     map_style = normalize_map_style(map_style)
 
@@ -215,7 +293,6 @@ def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector
     ty1 = int(math.floor(bottom_px / TILE_SZ))
 
     canvas = _render_fallback_grid(width, height, map_style=map_style)
-    ref_canvas = Image.new("RGBA", (width, height), (0, 0, 0, 0))
     coords = [(tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1) if 0 <= ty < n]
 
     def _load_tile(pair):
@@ -226,22 +303,15 @@ def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector
             base_urls = [
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
             ]
-            ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
-            ref_alpha = 0.88
         elif map_style == "clean_editorial":
             base_urls = [
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
-                f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
             ]
-            ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Reference/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
-            ref_alpha = 0.96
         else:  # dof_satellite
             base_urls = [
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
             ]
-            ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
-            ref_alpha = 0.82
 
         tile = None
         for url in base_urls:
@@ -255,58 +325,115 @@ def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector
 
         if tile.size != (TILE_SZ, TILE_SZ):
             tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.LANCZOS)
-
-        ref_tile = None
-        if ref_url and ref_alpha > 0.0:
-            try:
-                ref_tile = Image.open(io.BytesIO(_fetch_bytes(ref_url, timeout=7))).convert("RGBA")
-                if ref_tile.size != (TILE_SZ, TILE_SZ):
-                    ref_tile = ref_tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.LANCZOS)
-                r_a = ref_tile.split()[3].point(lambda p: int(p * ref_alpha))
-                ref_tile.putalpha(r_a)
-            except Exception:
-                ref_tile = None
-
-        return tx, ty, tile, ref_tile
+        return tx, ty, tile
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         for res in ex.map(_load_tile, coords):
             if res:
-                tx, ty, tile, ref_tile = res
+                tx, ty, tile = res
                 px = int(round(tx * TILE_SZ - left_px))
                 py = int(round(ty * TILE_SZ - top_px))
                 canvas.paste(tile, (px, py))
-                if ref_tile is not None:
-                    ref_canvas.paste(ref_tile, (px, py), ref_tile)
 
-    # 1. Style-grade the BASE terrain/vector canvas first
     if map_style == "dark_vector":
-        canvas = ImageEnhance.Brightness(canvas).enhance(0.92)
-        canvas = ImageEnhance.Contrast(canvas).enhance(1.16)
+        canvas = ImageEnhance.Brightness(canvas).enhance(0.96)
+        canvas = ImageEnhance.Contrast(canvas).enhance(1.24)
         navy = Image.new("RGB", canvas.size, (12, 24, 46))
         canvas = Image.blend(canvas, navy, 0.20)
     elif map_style == "clean_editorial":
-        canvas = ImageEnhance.Contrast(canvas).enhance(1.08)
+        canvas = ImageEnhance.Contrast(canvas).enhance(1.14)
         warm = Image.new("RGB", canvas.size, (248, 245, 238))
-        canvas = Image.blend(canvas, warm, 0.12)
-        # Preserve alpha channel while darkening light-gray reference ink for crisp readability
-        ref_alpha_ch = ref_canvas.split()[3]
-        ref_rgb = ImageEnhance.Brightness(ref_canvas.convert("RGB")).enhance(0.62)
-        ref_rgb = ImageEnhance.Contrast(ref_rgb).enhance(1.30)
-        ref_canvas = ref_rgb.convert("RGBA")
-        ref_canvas.putalpha(ref_alpha_ch)
+        canvas = Image.blend(canvas, warm, 0.14)
     else:  # dof_satellite
-        canvas = ImageEnhance.Brightness(canvas).enhance(0.68)
+        canvas = ImageEnhance.Brightness(canvas).enhance(0.70)
         canvas = ImageEnhance.Contrast(canvas).enhance(1.12)
-        canvas = ImageEnhance.Color(canvas).enhance(0.64)
+        canvas = ImageEnhance.Color(canvas).enhance(0.68)
         cool = Image.new("RGB", canvas.size, (10, 22, 46))
-        canvas = Image.blend(canvas, cool, 0.26)
-        canvas = canvas.filter(ImageFilter.GaussianBlur(radius=3.2))
+        canvas = Image.blend(canvas, cool, 0.24)
+        canvas = canvas.filter(ImageFilter.GaussianBlur(radius=3.0))
 
-    # 2. Composite CRISP UNBLURRED borders & neighboring state/country labels ON TOP
-    out_rgba = canvas.convert("RGBA")
-    out_rgba.alpha_composite(ref_canvas)
-    return out_rgba.convert("RGB"), center_px, center_py, n
+    return canvas, center_px, center_py, n
+
+
+def _draw_macro_geo_labels(
+    base_rgba, center_px, center_py, n, width, height,
+    map_style="dark_vector", exclude_names=None, blocked_boxes=None,
+):
+    """
+    Draw ONLY clean, editorial-grade State, Country & Ocean names natively via Pillow.
+    ZERO small towns/cities! Auto-avoids overlapping highlighted stickers or duplicates.
+    """
+    d = ImageDraw.Draw(base_rgba)
+    is_light = map_style == "clean_editorial"
+
+    excluded = {str(x or "").strip().upper() for x in (exclude_names or []) if x}
+    occupied = []
+    for bb in (blocked_boxes or []):
+        if bb:
+            occupied.append((bb[0] - 48, bb[1] - 48, bb[2] + 48, bb[3] + 64))
+
+    drawn_names = set()
+    # Priority order: country -> state -> water
+    order_rank = {"country": 0, "state": 1, "water": 2}
+    ordered = sorted(MACRO_GEO_LABELS, key=lambda item: order_rank.get(item[3], 9))
+
+    for name, lon, lat, kind in ordered:
+        if name in excluded or name in drawn_names:
+            continue
+
+        mx, my = _lonlat_to_mercator(lon, lat)
+        px = (mx * n * TILE_SZ - center_px) + width / 2.0
+        py = (my * n * TILE_SZ - center_py) + height / 2.0
+
+        # Skip labels outside visible frame (with clean margin)
+        if not (60 <= px <= width - 60 and 80 <= py <= height - 80):
+            continue
+
+        if kind == "country":
+            font_sz = 34 if width >= 1800 else 32
+            fill_col = (30, 41, 59, 215) if is_light else (226, 232, 240, 215)
+            stroke_col = (248, 250, 252, 200) if is_light else (8, 14, 26, 225)
+            stroke_w = 4
+            display_txt = " ".join(list(name)) if len(name) <= 8 else name
+        elif kind == "state":
+            font_sz = 26 if width >= 1800 else 25
+            fill_col = (51, 65, 85, 200) if is_light else (190, 208, 228, 205)
+            stroke_col = (248, 250, 252, 185) if is_light else (8, 14, 26, 215)
+            stroke_w = 3
+            display_txt = name
+        else:  # water
+            font_sz = 24
+            fill_col = (56, 114, 168, 175) if is_light else (125, 175, 225, 165)
+            stroke_col = (248, 250, 252, 140) if is_light else (6, 12, 24, 185)
+            stroke_w = 2
+            display_txt = name
+
+        font = _get_map_font(font_sz)
+        bb = d.textbbox((0, 0), display_txt, font=font, stroke_width=stroke_w)
+        tw, th = bb[2] - bb[0], bb[3] - bb[1]
+        x0 = px - tw / 2.0
+        y0 = py - th / 2.0
+        box = (x0 - 14, y0 - 10, x0 + tw + 14, y0 + th + 10)
+
+        # Skip if overlaps highlighted territory or another already-placed macro label
+        clash = False
+        for ob in occupied:
+            if not (box[2] < ob[0] or box[0] > ob[2] or box[3] < ob[1] or box[1] > ob[3]):
+                clash = True
+                break
+        if clash:
+            continue
+
+        d.text(
+            (x0 - bb[0], y0 - bb[1]),
+            display_txt,
+            font=font,
+            fill=fill_col,
+            stroke_width=stroke_w,
+            stroke_fill=stroke_col,
+        )
+        occupied.append(box)
+        drawn_names.add(name)
 
 
 def _fetch_flag(country_code):
@@ -387,8 +514,8 @@ def _draw_map_label_pill(base_rgba, cx, cy, text, accent_rgb=(250, 204, 21), fon
     d.rounded_rectangle(
         [x0, y0, x1, y1],
         radius=total_h // 2,
-        fill=(10, 15, 28, 232),
-        outline=(255, 255, 255, 220),
+        fill=(10, 15, 28, 235),
+        outline=(255, 255, 255, 225),
         width=2,
     )
     dx = x0 + pad_x + dot_r
@@ -435,7 +562,6 @@ def _draw_flight_arc(base_rgba, p1, p2, map_style="dark_vector", distance_km=Non
     for i in range(0, len(pts) - 1, 2):
         d.line([pts[i], pts[i + 1]], fill=dash_col, width=4)
 
-    # Real geographic distance pill at arc midpoint
     if distance_km and distance_km >= 10:
         mid_pt = pts[len(pts) // 2]
         km_str = f"~{int(round(distance_km / 10.0) * 10):,} KM"
@@ -462,6 +588,7 @@ def _paint_territory_on_canvas(
     center_px, center_py, n, width, height,
     label_size=36, draw_label=True, map_style="dark_vector",
 ):
+    """Draw a bold, clean 3D sticker territory (no target/radar rings)."""
     if not info:
         return None
 
@@ -476,11 +603,9 @@ def _paint_territory_on_canvas(
         py = int((my * n * TILE_SZ - center_py) + height / 2.0)
         pdraw = ImageDraw.Draw(base_rgba)
         ring_col = (15, 23, 42) if is_light else (255, 255, 255)
-        for r, a in [(70, 80), (42, 150), (16, 255)]:
-            pdraw.ellipse([px - r, py - r, px + r, py + r], outline=(*ring_col, a), width=4)
-        pdraw.ellipse([px - 12, py - 12, px + 12, py + 12], fill=(*accent, 255))
+        pdraw.ellipse([px - 22, py - 22, px + 22, py + 22], fill=(*accent, 255), outline=(*ring_col, 255), width=5)
         if draw_label:
-            _draw_map_label_pill(base_rgba, px, py + 56, place_name, accent_rgb=accent, font_size=label_size)
+            _draw_map_label_pill(base_rgba, px, py + 52, place_name, accent_rgb=accent, font_size=label_size)
         return (px - 120, py - 120, px + 120, py + 120)
 
     mask = Image.new("L", (width, height), 0)
@@ -504,17 +629,6 @@ def _paint_territory_on_canvas(
 
     bw, bh = max(1, bbox[2] - bbox[0]), max(1, bbox[3] - bbox[1])
     lcx = (bbox[0] + bbox[2]) // 2
-    lcy_center = (bbox[1] + bbox[3]) // 2
-
-    # Subtle radar halo ring for smaller cities/districts at genuine regional zoom
-    if max(bw, bh) < 170:
-        rdraw = ImageDraw.Draw(base_rgba)
-        for rad, alp in ((max(bw, bh) // 2 + 46, 95), (max(bw, bh) // 2 + 22, 165)):
-            rdraw.ellipse(
-                [lcx - rad, lcy_center - rad, lcx + rad, lcy_center + rad],
-                outline=(*accent, alp),
-                width=4,
-            )
 
     shadow_mask = Image.new("L", (width, height), 0)
     shadow_mask.paste(mask, (10, 18))
@@ -561,7 +675,7 @@ def _paint_territory_on_canvas(
 
     if draw_label:
         if bh < 210 or bw < 220:
-            lcy = min(height - 120, bbox[3] + 46)
+            lcy = min(height - 120, bbox[3] + 44)
             dyn_font = label_size
         else:
             lcy = int(bbox[1] + bh * 0.54)
@@ -572,10 +686,9 @@ def _paint_territory_on_canvas(
 
 def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info=None, map_style="dark_vector"):
     """
-    Build a razor-sharp 1240x2204 regional map canvas with GENUINE geographic context:
-      - Countries zoom to fit nicely (~56% width)
-      - Cities/districts cap at zoom 7 (regional scale!) so neighboring states, borders &
-        countries remain clearly visible around the highlighted city/state.
+    Build a razor-sharp 1240x2204 map canvas with:
+      - Bold zoomed-in hero location (~56% width, up to zoom 9 for cities/districts)
+      - Clean surrounding State, Country & Sea names ONLY (zero small-city clutter!)
     """
     map_style = normalize_map_style(map_style)
     slug = _slug(place_name)
@@ -606,28 +719,37 @@ def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info
         span_x = max(1e-6, max(xs) - min(xs))
         span_y = max(1e-6, max(ys) - min(ys))
         if is_country:
-            zx = math.log2((width * 0.56) / (span_x * TILE_SZ))
-            zy = math.log2((height * 0.34) / (span_y * TILE_SZ))
+            zx = math.log2((width * 0.58) / (span_x * TILE_SZ))
+            zy = math.log2((height * 0.36) / (span_y * TILE_SZ))
             zoom = max(3, min(7, int(math.floor(min(zx, zy)))))
         else:
-            # Regional zoom for states/cities so neighboring states & borders stay visible!
-            zx = math.log2((width * 0.38) / (span_x * TILE_SZ))
-            zy = math.log2((height * 0.24) / (span_y * TILE_SZ))
-            zoom = max(4, min(7, int(math.floor(min(zx, zy)))))
+            # Zoom in boldly on the main topic location (Amritsar, Ahmedabad, Goa, Mumbai, etc.)
+            zx = math.log2((width * 0.54) / (span_x * TILE_SZ))
+            zy = math.log2((height * 0.33) / (span_y * TILE_SZ))
+            zoom = max(4, min(9, int(math.floor(min(zx, zy)))))
         n = 2 ** zoom
         cy = cy - (height * 0.055) / float(n * TILE_SZ)
     else:
         cx, cy = _lonlat_to_mercator(float(info["lon"]), float(info["lat"]))
-        zoom = 7
+        zoom = 8
 
     base, center_px, center_py, n = _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style=map_style)
-    vig_str = 38 if map_style == "clean_editorial" else 68
+    vig_str = 38 if map_style == "clean_editorial" else 65
     vig_col = (148, 163, 184) if map_style == "clean_editorial" else (4, 8, 18)
     base_rgba = _apply_cinematic_vignette(base.convert("RGBA"), strength=vig_str, color_rgb=vig_col)
-    _paint_territory_on_canvas(
+
+    bbox = _paint_territory_on_canvas(
         base_rgba, base, info, place_name, side_tag,
         center_px, center_py, n, width, height,
         label_size=38, draw_label=True, map_style=map_style,
+    )
+
+    # Paint ONLY clean State & Country names around the zoomed-in hero location
+    _draw_macro_geo_labels(
+        base_rgba, center_px, center_py, n, width, height,
+        map_style=map_style,
+        exclude_names=[place_name],
+        blocked_boxes=[bbox] if bbox else [],
     )
 
     final_rgb = base_rgba.convert("RGB")
@@ -638,7 +760,7 @@ def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info
     return final_rgb
 
 
-def _make_cam_box(bbox, canvas_w, canvas_h, target_w=1080, target_h=1920, fill_ratio=0.40):
+def _make_cam_box(bbox, canvas_w, canvas_h, target_w=1080, target_h=1920, fill_ratio=0.48):
     aspect = target_w / float(target_h)
     bw = max(80, bbox[2] - bbox[0])
     bh = max(80, bbox[3] - bbox[1])
@@ -647,7 +769,7 @@ def _make_cam_box(bbox, canvas_w, canvas_h, target_w=1080, target_h=1920, fill_r
 
     crop_w = max(bw / fill_ratio, (bh / (fill_ratio * 0.78)) * aspect)
     max_w = min(canvas_w * 0.96, canvas_h * 0.96 * aspect)
-    min_w = min(720.0, max_w)
+    min_w = min(640.0, max_w)
     crop_w = max(min_w, min(max_w, crop_w))
     crop_h = crop_w / aspect
 
@@ -737,7 +859,14 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920, ma
     if not l_bbox or not r_bbox:
         return {"master": None, "cams": None, "hi_res": {}, "flags": {}, "map_style": map_style, "ok": False}
 
-    # Compute genuine real-world Haversine distance (km)
+    # Paint ONLY clean neighboring State & Country names on the master fly-over map
+    _draw_macro_geo_labels(
+        base_rgba, center_px, center_py, n, mw, mh,
+        map_style=map_style,
+        exclude_names=[left_name, right_name],
+        blocked_boxes=[l_bbox, r_bbox],
+    )
+
     try:
         dist_km = _haversine_km(
             float(left_info["lat"]), float(left_info["lon"]),
@@ -750,7 +879,7 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920, ma
     r_ctr = ((r_bbox[0] + r_bbox[2]) / 2.0, (r_bbox[1] + r_bbox[3]) / 2.0)
     _draw_flight_arc(base_rgba, l_ctr, r_ctr, map_style=map_style, distance_km=dist_km)
 
-    vig_str = 30 if map_style == "clean_editorial" else 52
+    vig_str = 30 if map_style == "clean_editorial" else 50
     vig_col = (148, 163, 184) if map_style == "clean_editorial" else (4, 8, 18)
     base_rgba = _apply_cinematic_vignette(base_rgba, strength=vig_str, color_rgb=vig_col)
     master_rgb = base_rgba.convert("RGB")
@@ -763,8 +892,8 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920, ma
     )
 
     cams = {
-        "left": _make_cam_box(l_bbox, mw, mh, target_w, target_h, fill_ratio=0.40),
-        "right": _make_cam_box(r_bbox, mw, mh, target_w, target_h, fill_ratio=0.40),
+        "left": _make_cam_box(l_bbox, mw, mh, target_w, target_h, fill_ratio=0.48),
+        "right": _make_cam_box(r_bbox, mw, mh, target_w, target_h, fill_ratio=0.48),
         "wide": _make_cam_box(both_bbox, mw, mh, target_w, target_h, fill_ratio=0.76),
     }
 
