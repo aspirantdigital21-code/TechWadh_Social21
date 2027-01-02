@@ -12,9 +12,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAP_CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
 os.makedirs(MAP_CACHE_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/8.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/8.1 (contact: local-render)"}
 TILE_SZ = 512
-RIG_VERSION = "v8_clean"
+RIG_VERSION = "v8_1_clean"
 
 VALID_MAP_STYLES = ("dark_vector", "clean_editorial", "dof_satellite")
 MAP_STYLE_ALIASES = {
@@ -358,11 +358,10 @@ def _draw_macro_geo_labels(
     is_hi_res=False,
 ):
     """
-    Draw ONLY clean, editorial-grade State, Country & Ocean names natively via Pillow.
-    ZERO small towns/cities!
-    For zoomed-in hi_res views, clamps nearby surrounding states/countries/seas smoothly
-    into the visible safe perimeter along their true compass direction so there is NEVER
-    an empty dark void around a zoomed-in city (like Ahmedabad or Amritsar).
+    Draw ONLY 100% geographically TRUE State, Country & Ocean labels whose real
+    coordinates fall inside the visible safe frame.
+    ZERO fake/projected distant neighbors (never teleports GOA/SRI LANKA/DELHI
+    next to an unrelated zoomed-in city!).
     """
     d = ImageDraw.Draw(base_rgba)
     is_light = map_style == "clean_editorial"
@@ -373,9 +372,6 @@ def _draw_macro_geo_labels(
         if bb:
             occupied.append((bb[0] - 46, bb[1] - 46, bb[2] + 46, bb[3] + 68))
 
-    # On hi_res vertical canvases (1240x2204), keep labels clear of:
-    # - top HUD + hero sticker (y < 860)
-    # - bottom title + caption safe zone (y > height - 660)
     if is_hi_res:
         safe_x0, safe_x1 = 110, width - 110
         safe_y0, safe_y1 = 860, height - 680
@@ -383,13 +379,27 @@ def _draw_macro_geo_labels(
         safe_x0, safe_x1 = 80, width - 80
         safe_y0, safe_y1 = 120, height - 120
 
-    def _try_place(name, px, py, kind, directional=False):
+    drawn_names = set()
+    order_rank = {"country": 0, "state": 1, "water": 2}
+    ordered = sorted(MACRO_GEO_LABELS, key=lambda item: order_rank.get(item[3], 9))
+
+    for name, lon, lat, kind in ordered:
+        if name in excluded or name in drawn_names:
+            continue
+        mx, my = _lonlat_to_mercator(lon, lat)
+        px = (mx * n * TILE_SZ - center_px) + width / 2.0
+        py = (my * n * TILE_SZ - center_py) + height / 2.0
+
+        # STRICT true-geography check: only draw if real position is actually inside safe viewport
+        if not (safe_x0 <= px <= safe_x1 and safe_y0 <= py <= safe_y1):
+            continue
+
         if kind == "country":
             font_sz = 34 if not is_hi_res else 28
             fill_col = (30, 41, 59, 215) if is_light else (226, 232, 240, 210)
             stroke_col = (248, 250, 252, 200) if is_light else (8, 14, 26, 230)
             stroke_w = 4
-            display_txt = " ".join(list(name)) if (len(name) <= 8 and not directional) else name
+            display_txt = " ".join(list(name)) if len(name) <= 8 else name
         elif kind == "state":
             font_sz = 26 if not is_hi_res else 24
             fill_col = (51, 65, 85, 200) if is_light else (196, 214, 234, 205)
@@ -407,16 +417,19 @@ def _draw_macro_geo_labels(
         bb = d.textbbox((0, 0), display_txt, font=font, stroke_width=stroke_w)
         tw, th = bb[2] - bb[0], bb[3] - bb[1]
 
-        # Keep fully inside canvas horizontally so words never slice off edge (no half-cut 'UTTAR' / 'IND')
         cx_clamped = max(safe_x0 + tw / 2.0, min(safe_x1 - tw / 2.0, px))
         cy_clamped = max(safe_y0 + th / 2.0, min(safe_y1 - th / 2.0, py))
         x0 = cx_clamped - tw / 2.0
         y0 = cy_clamped - th / 2.0
         box = (x0 - 18, y0 - 12, x0 + tw + 18, y0 + th + 12)
 
+        clash = False
         for ob in occupied:
             if not (box[2] < ob[0] or box[0] > ob[2] or box[3] < ob[1] or box[1] > ob[3]):
-                return False
+                clash = True
+                break
+        if clash:
+            continue
 
         d.text(
             (x0 - bb[0], y0 - bb[1]),
@@ -427,50 +440,7 @@ def _draw_macro_geo_labels(
             stroke_fill=stroke_col,
         )
         occupied.append(box)
-        return True
-
-    drawn_names = set()
-    # Pass 1: Labels whose true coordinates lie inside the visible safe frame
-    order_rank = {"country": 0, "state": 1, "water": 2}
-    ordered = sorted(MACRO_GEO_LABELS, key=lambda item: order_rank.get(item[3], 9))
-
-    nearby_outside = []
-    frame_cx, frame_cy = width / 2.0, height / 2.0
-
-    for name, lon, lat, kind in ordered:
-        if name in excluded or name in drawn_names:
-            continue
-        mx, my = _lonlat_to_mercator(lon, lat)
-        px = (mx * n * TILE_SZ - center_px) + width / 2.0
-        py = (my * n * TILE_SZ - center_py) + height / 2.0
-
-        if safe_x0 <= px <= safe_x1 and safe_y0 <= py <= safe_y1:
-            if _try_place(name, px, py, kind, directional=False):
-                drawn_names.add(name)
-        elif is_hi_res:
-            dist = math.hypot(px - frame_cx, py - frame_cy)
-            if dist <= max(width, height) * 2.4:
-                nearby_outside.append((dist, name, px, py, kind))
-
-    # Pass 2 (hi_res only): If fewer than 3 surrounding state/country labels are visible,
-    # project the closest neighboring states/countries/seas onto the perimeter in their true direction!
-    if is_hi_res and len(drawn_names) < 3 and nearby_outside:
-        nearby_outside.sort(key=lambda item: item[0])
-        mid_y = (safe_y0 + safe_y1) / 2.0
-        for _dist, name, px, py, kind in nearby_outside:
-            if len(drawn_names) >= 4:
-                break
-            if name in drawn_names:
-                continue
-            dx = px - frame_cx
-            dy = py - mid_y
-            norm = max(1.0, math.hypot(dx, dy))
-            ux, uy = dx / norm, dy / norm
-            # Project onto an ellipse around the safe map band
-            proj_x = frame_cx + ux * (width * 0.34)
-            proj_y = mid_y + uy * ((safe_y1 - safe_y0) * 0.42)
-            if _try_place(name, proj_x, proj_y, kind, directional=True):
-                drawn_names.add(name)
+        drawn_names.add(name)
 
 
 def _fetch_flag(country_code):

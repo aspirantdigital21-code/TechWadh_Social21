@@ -75,7 +75,7 @@ STYLE_CFG_PATHS = (
     os.path.join(BASE_DIR, "versus_map_style.json"),
 )
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/8.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/8.1 (contact: local-render)"}
 _FONT_CACHE = {}
 _DIM_LAYER_DARK = Image.new("RGBA", (W, H), (4, 8, 18, 20))
 _DIM_LAYER_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 10))
@@ -454,7 +454,7 @@ def auto_generate_tts(text, out_audio):
     has_edge = bool(shutil.which("edge-tts"))
     tts_py = os.path.join(BASE_DIR, "tts.py")
 
-    for attempt in range(3):
+    for attempt in range(2):
         if has_edge:
             try:
                 cmd = [
@@ -465,7 +465,7 @@ def auto_generate_tts(text, out_audio):
                     "--text", clean_text,
                     "--write-media", out_audio,
                 ]
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=18)
                 if res.returncode == 0 and os.path.exists(out_audio) and os.path.getsize(out_audio) > 500:
                     return out_audio
             except Exception:
@@ -477,15 +477,40 @@ def auto_generate_tts(text, out_audio):
                 [sys.executable, tts_py, "--text", clean_text, "--out", out_audio],
             ]:
                 try:
-                    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=18)
                     if res.returncode == 0 and os.path.exists(out_audio) and os.path.getsize(out_audio) > 500:
                         return out_audio
                 except Exception:
                     pass
 
-        time.sleep(0.9 * (attempt + 1))
+        time.sleep(0.6 * (attempt + 1))
 
-    print(f"  [WARN] TTS failed after 3 retries for: {clean_text[:45]}...")
+    # Instant Google TTS HTTP fallback so a beat NEVER goes MUTE if edge-tts throttles
+    try:
+        lang = "hi" if any("\u0900" <= ch <= "\u097f" for ch in clean_text) else "en"
+        q = urllib.parse.quote(clean_text[:180])
+        g_url = f"https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={lang}&q={q}"
+        req = urllib.request.Request(g_url, headers={"User-Agent": "Mozilla/5.0"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            raw = resp.read()
+        if len(raw) > 800:
+            raw_tmp = out_audio + ".gtts.mp3"
+            with open(raw_tmp, "wb") as f:
+                f.write(raw)
+            res = subprocess.run(
+                ["ffmpeg", "-y", "-i", raw_tmp, "-af", "atempo=1.14", "-c:a", "libmp3lame", "-q:a", "4", out_audio],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=12,
+            )
+            if res.returncode == 0 and os.path.exists(out_audio) and os.path.getsize(out_audio) > 500:
+                return out_audio
+            shutil.copy2(raw_tmp, out_audio)
+            return out_audio
+    except Exception:
+        pass
+
+    print(f"  [WARN] All TTS engines failed for: {clean_text[:45]}...")
     return None
 
 
@@ -942,7 +967,6 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
 
 
 def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left", map_style="dark_vector", show_pill=True):
-    # Subtle top gradient scrim so the progress bar NEVER slices raw map text awkwardly
     img.alpha_composite(_TOP_SCRIM, (0, 0))
 
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
@@ -1094,7 +1118,6 @@ def _render_hi_res_hold(hi_canvas, side, hold_p, snap_zoom=1.0):
 
 
 def _render_wide_bg_blurred(rig, bg_cache, p):
-    """Clean softly-blurred wide map for Intro & Outro so foreground titles never clash with map pills."""
     if rig and rig.get("ok") and rig.get("master") is not None:
         master = rig["master"]
         wc = rig["cams"]["wide"]
@@ -1107,13 +1130,6 @@ def _render_wide_bg_blurred(rig, bg_cache, p):
 
 
 def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration):
-    """
-    ZERO-GHOSTING Whip-Zoom Fly-Over:
-      - Phase 1 (0 -> fly_dur): Glides smoothly across master map (showing full states & ~KM arc),
-        ramping quick motion-blur ONLY in the final 0.08s as it dives into destination.
-      - Phase 2 (fly_dur -> duration): Clean snap directly onto razor-sharp hi_res canvas with
-        a crisp 0.14s settle-zoom — NEVER alpha-blends two mismatched map scales!
-    """
     hi_map = (rig.get("hi_res") or {}).get(side) if rig else None
 
     if rig and rig.get("ok") and rig.get("master") is not None:
@@ -1137,7 +1153,6 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
             base_h = src_cam["h"] + (dst_cam["h"] - src_cam["h"]) * p
             w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.90)
             h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.90)
-            # Final 0.08s whip-dive zoom punch into destination (no double-exposure blend!)
             rem = fly_dur - t_local
             if rem < 0.08 and hi_map is not None:
                 dive = 1.0 - (rem / 0.08)
@@ -1150,7 +1165,6 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
         t_land = t_local - fly_dur
         hold_p = ease_in_out(t_land / max(0.2, duration - fly_dur))
         if hi_map is not None:
-            # Crisp 0.14s punch-settle into hi_res
             snap = 1.0 + 0.04 * (1.0 - ease_out_cubic(min(1.0, t_land / 0.14)))
             return _render_hi_res_hold(hi_map, side, hold_p, snap_zoom=snap)
 
@@ -1284,7 +1298,6 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
         elif outline_main is not None:
             _paste_pop_scale(img, outline_main, W // 2, anchor_y, tp_txt)
 
-    # Captions ONLY appear after landing (t_local >= pop_t) so they NEVER collide with fly-over map/KM badge!
     cap_sprites = beat.get("_caption_sprites") or []
     if cap_sprites and t_local >= pop_t:
         cap_p = max(0.0, min(0.999, (t_local - pop_t) / max(0.25, duration - pop_t - 0.08)))
@@ -1374,7 +1387,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
 
     side_labels = _parse_side_labels(data)
     map_style = resolve_map_style(script_json_path, data, cli_style=cli_style)
-    print(f"[Versus Studio v8] Style='{map_style}' · Building zero-ghosting map rig for {side_labels[0]} vs {side_labels[1]}...")
+    print(f"[Versus Studio v8.1] Style='{map_style}' · Building zero-ghosting map rig for {side_labels[0]} vs {side_labels[1]}...")
 
     rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H, map_style=map_style)
     bg_cache = {}
@@ -1431,7 +1444,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
     prev_side = None
     total_beats = len(beats)
     bgm_label = "CUSTOM-BGM" if is_custom_bgm else "BUILT-IN-BGM"
-    print(f"[Versus Studio v8] Rendering {total_beats} beats ({map_style} + Whip-Zoom + Synced VO/Captions + {bgm_label})...")
+    print(f"[Versus Studio v8.1] Rendering {total_beats} beats ({map_style} + Whip-Zoom + Synced VO/Captions + {bgm_label})...")
 
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
@@ -1441,7 +1454,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         img_path = b.get("image")
         query = b.get("image_query") or f"{title} {place_label}".strip()
         if not img_path or not os.path.exists(img_path):
-            auto_img = os.path.join(WORK_DIR, f"elem8_{abs(hash(query)) % 999999}.png")
+            auto_img = os.path.join(WORK_DIR, f"elem81_{abs(hash(query)) % 999999}.png")
             img_path = auto_fetch_image(query, auto_img, fallback_query=title, strip_places=side_labels)
         asset_img, is_cutout = load_premium_element(img_path, side=side, query=query)
         b["_asset"] = asset_img
@@ -1453,7 +1466,6 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         vo_dur = get_audio_duration(audio_path, float(b.get("duration", 2.4)))
 
         fly_dur = _get_fly_timing(side, prev_side)
-        # Delay VO slightly (0.35s) so narration lands cleanly right as camera arrives (zero early mismatch)
         vo_delay_ms = int(min(360, fly_dur * 580)) if (audio_path and os.path.exists(audio_path)) else 0
         dur = max(fly_dur + 1.45, vo_dur + (vo_delay_ms / 1000.0))
 
@@ -1482,10 +1494,10 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         has_aud = ("VO" + sfx_tag) if (audio_path and os.path.exists(audio_path)) else "MUTE"
         print(f"  - Beat {idx + 1}/{total_beats} [{side}] '{title}' ({vis_tag}, {has_aud}, {dur:.1f}s)")
 
-    # --- 3. CRISP 2.3s OUTRO CTA (Clean Blurred Map BG, Zero 2s Freeze!) ---
+    # --- 3. FULL OUTRO CTA (NEVER chops outro voice mid-word!) ---
     outro_vo_path = os.path.join(temp_dir, "vo_outro.mp3")
     outro_audio = auto_generate_tts("आप किसको चुनेंगे? कमेंट में बताओ!", outro_vo_path)
-    outro_dur = min(2.6, max(2.0, get_audio_duration(outro_audio, 2.2) + 0.15))
+    outro_dur = max(2.1, get_audio_duration(outro_audio, 2.2) + 0.25)
     outro_assets = {
         "left_badge": left_badge,
         "right_badge": right_badge,
@@ -1570,7 +1582,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         os.replace(tmp_out, output_mp4)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
-    print(f"Rendered Versus Studio v8 ({map_style}) video: {output_mp4}")
+    print(f"Rendered Versus Studio v8.1 ({map_style}) video: {output_mp4}")
 
 
 if __name__ == "__main__":

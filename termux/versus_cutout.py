@@ -13,7 +13,7 @@ MODEL_DIR = os.path.join(BASE_DIR, "_versus_cache", "models")
 os.makedirs(CACHE_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/8.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/8.1 (contact: local-render)"}
 _LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
 _BICUBIC = getattr(getattr(Image, "Resampling", Image), "BICUBIC")
 _U2NETP_SESSION = None
@@ -38,7 +38,7 @@ WIDE_OBJECT_KEYWORDS = (
 TALL_OBJECT_KEYWORDS = (
     "glass", "lassi", "chaas", "buttermilk", "drink", "juice", "chai", "tea",
     "coffee", "cup", "bottle", "smartphone", "phone", "iphone", "galaxy",
-    "saree", "lehenga", "ghagra", "attire", "woman", "dancer",
+    "saree", "lehenga", "ghagra", "attire", "woman", "dancer", "kahwa",
 )
 
 PRODUCT_QUERY_KEYWORDS = (
@@ -46,6 +46,7 @@ PRODUCT_QUERY_KEYWORDS = (
     "xiaomi", "oneplus", "realme", "oppo", "vivo", "pixel", "laptop", "watch",
     "car", "suv", "sedan", "bike", "motorcycle", "scooter", "scooty", "train",
     "banknote", "note", "currency", "food", "dish", "drink", "chai", "coffee",
+    "tea", "kahwa", "lassi", "chaas", "curry", "biryani", "pav", "thali",
 )
 
 PERSON_QUERY_KEYWORDS = (
@@ -61,6 +62,16 @@ BIO_REJECT_WORDS = (
     "member of", "player", "author", "journalist", "portrait", "headshot",
     "chief minister", "indian film", "film director", "businessman", "footballer",
     "musician", "comedian", "youtuber", "influencer", "legislator",
+    "military", "general", "commander", "soldier", "officer", "qasem", "soleimani",
+    "scholar", "writer", "poet", "sultan", "ruler", "governor", "senator",
+    "mayor", "diplomat", "activist", "scientist", "professor", "judge", "lawyer",
+)
+
+FOOD_DRINK_KEYWORDS = (
+    "tea", "chai", "kahwa", "sulaimani", "coffee", "lassi", "chaas", "drink",
+    "juice", "food", "dish", "curry", "biryani", "pav", "kulcha", "thali",
+    "litti", "chokha", "appam", "sadya", "rogan", "josh", "wazwan", "chaat",
+    "samosa", "dosa", "idli", "paratha", "paneer", "sweets", "dessert", "kebab",
 )
 
 BUILDING_REJECT_WORDS = (
@@ -117,11 +128,25 @@ def is_person_query(query):
     return any(k in q for k in PERSON_QUERY_KEYWORDS)
 
 
+def is_food_drink_query(query):
+    q = str(query or "").lower()
+    return any(k in q for k in FOOD_DRINK_KEYWORDS)
+
+
 def is_rejected_biography(title, description, query):
     if is_person_query(query):
         return False
     blob = f"{title or ''} {description or ''}".lower()
-    return any(k in blob for k in BIO_REJECT_WORDS)
+    if any(k in blob for k in BIO_REJECT_WORDS):
+        return True
+    # Extra guard: food/drink queries (like "Sulaimani tea") must NEVER return human portraits
+    if is_food_drink_query(query):
+        if any(p in blob for p in ("man ", "woman ", "person", "people", "smiling", "face", "selfie", "celebrity", "leader", "president", "king")):
+            return True
+        # Reject Wikipedia biography pages whose description contains birth/death years e.g. "(1957-2020)"
+        if re.search(r"\b(18|19|20)\d{2}\s*[-–]\s*((19|20)\d{2})?\b", str(description or "")):
+            return True
+    return False
 
 
 def is_rejected_corporate_building(title, url_or_name, description, query):
@@ -590,7 +615,12 @@ def remove_bg_via_hf_space(img_bytes):
     return None
 
 
-def remove_plain_bg_offline(img, thresh=44):
+def remove_plain_bg_offline(img, thresh=30):
+    """
+    Strict clean-studio background removal: ONLY strips genuinely uniform solid
+    backgrounds (all 4 corners + edge midpoints nearly identical) so textured
+    tabletops/napkins never turn into jagged white-square cutout artifacts!
+    """
     rgba = img.convert("RGBA")
     w, h = rgba.size
     if w < 32 or h < 32:
@@ -601,21 +631,18 @@ def remove_plain_bg_offline(img, thresh=44):
         work.thumbnail((720, 720), _LANCZOS)
     ww, wh = work.size
 
-    corners = [
-        work.getpixel((0, 0)),
-        work.getpixel((ww - 1, 0)),
-        work.getpixel((0, wh - 1)),
-        work.getpixel((ww - 1, wh - 1)),
+    border_pts = [
+        (0, 0), (ww - 1, 0), (0, wh - 1), (ww - 1, wh - 1),
+        (ww // 2, 0), (ww // 2, wh - 1), (0, wh // 2), (ww - 1, wh // 2),
     ]
-    r0, g0, b0, _ = corners[0]
-    similar = sum(
+    samples = [work.getpixel(pt) for pt in border_pts]
+    r0, g0, b0, _ = samples[0]
+    uniform = sum(
         1
-        for (r, g, b, _) in corners
-        if abs(r - r0) < 38 and abs(g - g0) < 38 and abs(b - b0) < 38
+        for (r, g, b, _) in samples
+        if abs(r - r0) < 20 and abs(g - g0) < 20 and abs(b - b0) < 20
     )
-    # Also accept bright studio backgrounds (white/cream/light-gray)
-    bright_studio = sum(1 for (r, g, b, _) in corners if r > 185 and g > 185 and b > 185)
-    if similar < 3 and bright_studio < 3:
+    if uniform < 6:
         return rgba
 
     for xy in ((0, 0), (ww - 1, 0), (0, wh - 1), (ww - 1, wh - 1)):
@@ -627,7 +654,13 @@ def remove_plain_bg_offline(img, thresh=44):
     if not has_real_transparency(work):
         return rgba
 
-    alpha = work.getchannel("A").filter(ImageFilter.GaussianBlur(radius=1.0))
+    # Verify outer perimeter is cleanly cleared (reject messy partial flood-fills)
+    alpha = work.getchannel("A")
+    edge_cleared = sum(1 for pt in border_pts if alpha.getpixel(pt) < 25)
+    if edge_cleared < 6:
+        return rgba
+
+    alpha = alpha.filter(ImageFilter.GaussianBlur(radius=1.0))
     work.putalpha(alpha)
     return work
 
@@ -704,7 +737,7 @@ def make_floating_sticker_card(img, side="left", query="", target_size=(540, 360
     Aspect-safe floating sticker card:
       - Wide objects (banknotes, trains, cars): contain within 580x340 (never crop edges)
       - Tall objects (glasses of lassi/chaas, smartphones, portraits/attire): contain within
-        420x420 so glass rims / heads / full attire NEVER get brutally cropped!
+        440x410 so glass rims / heads / full attire NEVER get brutally cropped!
       - Standard landscape photos: clean 540x360 rounded editorial frame.
     """
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
@@ -768,7 +801,7 @@ def prepare_versus_subject(image_path, query="", side="left", max_size=(620, 440
         mtime = int(os.path.getmtime(image_path))
     except Exception:
         mtime = 0
-    key_raw = f"v4|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
+    key_raw = f"v4_1|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
     key = hashlib.md5(key_raw.encode("utf-8")).hexdigest()
     cached_cut = os.path.join(CACHE_DIR, f"{key}_cut.png")
     cached_card = os.path.join(CACHE_DIR, f"{key}_card.png")
