@@ -13,7 +13,7 @@ MODEL_DIR = os.path.join(BASE_DIR, "_versus_cache", "models")
 os.makedirs(CACHE_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/9.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/9.1 (contact: local-render)"}
 _LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
 _BICUBIC = getattr(getattr(Image, "Resampling", Image), "BICUBIC")
 _U2NETP_SESSION = None
@@ -153,7 +153,6 @@ def is_mismatched_market_photo(title, url_or_name, query):
 
 
 def is_mismatched_celebration_photo(title, url_or_name, query):
-    """Prevent wedding/DJ/festival/dance queries from returning glass malls or billboards."""
     q = str(query or "").lower()
     if not any(w in q for w in ("wedding", "dj", "celebration", "festival", "baraat", "dance", "party", "swag")):
         return False
@@ -259,11 +258,11 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
             enc = urllib.parse.quote(f"{clean_q} filetype:bitmap")
             url = (
                 "https://commons.wikimedia.org/w/api.php?action=query&format=json"
-                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=10"
+                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=8"
                 "&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=720"
             )
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=8) as resp:
+            with urllib.request.urlopen(req, timeout=6) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             pages = (data.get("query") or {}).get("pages") or {}
             sorted_pages = sorted(pages.values(), key=lambda p: p.get("index", 99))
@@ -292,7 +291,7 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
                 if is_mismatched_celebration_photo(title, img_url, query):
                     continue
                 ireq = urllib.request.Request(img_url, headers=HEADERS)
-                with urllib.request.urlopen(ireq, timeout=9) as ir:
+                with urllib.request.urlopen(ireq, timeout=7) as ir:
                     raw = ir.read()
                 if len(raw) < 2500:
                     continue
@@ -330,11 +329,11 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
             enc = urllib.parse.quote(clean_q)
             url = (
                 "https://commons.wikimedia.org/w/api.php?action=query&format=json"
-                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=10"
+                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=8"
                 "&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=800"
             )
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=9) as resp:
+            with urllib.request.urlopen(req, timeout=7) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             pages = (data.get("query") or {}).get("pages") or {}
             scored = []
@@ -367,7 +366,7 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                 scored.append((score, info, title))
 
             scored.sort(key=lambda x: x[0], reverse=True)
-            for _score, info, title in scored[:5]:
+            for _score, info, title in scored[:4]:
                 img_url = info.get("thumburl") or info.get("url")
                 if not img_url or is_bad_thumbnail(img_url):
                     continue
@@ -377,7 +376,7 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                     continue
                 try:
                     ireq = urllib.request.Request(img_url, headers=HEADERS)
-                    with urllib.request.urlopen(ireq, timeout=10) as ir:
+                    with urllib.request.urlopen(ireq, timeout=8) as ir:
                         raw = ir.read()
                     if len(raw) < 3500:
                         continue
@@ -412,7 +411,7 @@ def _get_u2netp_session():
         tmp_path = model_path + ".part"
         try:
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=25) as resp, open(tmp_path, "wb") as f:
+            with urllib.request.urlopen(req, timeout=20) as resp, open(tmp_path, "wb") as f:
                 f.write(resp.read())
             if os.path.getsize(tmp_path) > 1_000_000:
                 os.replace(tmp_path, model_path)
@@ -515,7 +514,8 @@ def remove_bg_local_grabcut(img):
 
 
 def remove_bg_via_hf_space(img_bytes):
-    if os.environ.get("VERSUS_DISABLE_CLOUD_CUTOUT", "").strip() == "1":
+    # Opt-in ONLY (slow cloud HF Spaces previously added 60-100s of dead timeout per video!)
+    if os.environ.get("VERSUS_ENABLE_CLOUD_CUTOUT", "").strip() != "1":
         return None
 
     spaces = [
@@ -545,7 +545,7 @@ def remove_bg_via_hf_space(img_bytes):
                         },
                         method="POST",
                     )
-                    with urllib.request.urlopen(req, timeout=6) as resp:
+                    with urllib.request.urlopen(req, timeout=5) as resp:
                         up = json.loads(resp.read().decode("utf-8"))
                     if isinstance(up, list) and up:
                         uploaded_path = up[0]
@@ -566,7 +566,7 @@ def remove_bg_via_hf_space(img_bytes):
                 headers={**HEADERS, "Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(call_req, timeout=6) as resp:
+            with urllib.request.urlopen(call_req, timeout=5) as resp:
                 call_res = json.loads(resp.read().decode("utf-8"))
             event_id = call_res.get("event_id")
             if not event_id:
@@ -577,7 +577,7 @@ def remove_bg_via_hf_space(img_bytes):
                 headers=HEADERS,
             )
             out_url = None
-            with urllib.request.urlopen(sse_req, timeout=10) as resp:
+            with urllib.request.urlopen(sse_req, timeout=8) as resp:
                 raw_sse = resp.read().decode("utf-8", errors="ignore")
             for line in raw_sse.splitlines():
                 if not line.startswith("data:"):
@@ -604,7 +604,7 @@ def remove_bg_via_hf_space(img_bytes):
                 continue
 
             dl_req = urllib.request.Request(out_url, headers=HEADERS)
-            with urllib.request.urlopen(dl_req, timeout=8) as ir:
+            with urllib.request.urlopen(dl_req, timeout=6) as ir:
                 out_img = Image.open(io.BytesIO(ir.read())).convert("RGBA")
             if has_real_transparency(out_img):
                 return out_img
@@ -678,7 +678,7 @@ def remove_bg_via_api(img_bytes):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=15) as resp:
+        with urllib.request.urlopen(req, timeout=10) as resp:
             return Image.open(io.BytesIO(resp.read())).convert("RGBA")
     except Exception:
         return None
@@ -813,14 +813,15 @@ def prepare_versus_subject(image_path, query="", side="left", max_size=(600, 420
     else:
         cut_img = None
         raw_bytes = None
-        try:
-            tmp_rgb = img.convert("RGB")
-            tmp_rgb.thumbnail((720, 720), _LANCZOS)
-            buf = io.BytesIO()
-            tmp_rgb.save(buf, format="PNG")
-            raw_bytes = buf.getvalue()
-        except Exception:
-            raw_bytes = None
+        if os.environ.get("REMOVE_BG_API_KEY", "").strip() or os.environ.get("VERSUS_ENABLE_CLOUD_CUTOUT", "").strip() == "1":
+            try:
+                tmp_rgb = img.convert("RGB")
+                tmp_rgb.thumbnail((720, 720), _LANCZOS)
+                buf = io.BytesIO()
+                tmp_rgb.save(buf, format="PNG")
+                raw_bytes = buf.getvalue()
+            except Exception:
+                raw_bytes = None
 
         if raw_bytes and os.environ.get("REMOVE_BG_API_KEY", "").strip():
             cut_img = remove_bg_via_api(raw_bytes)
