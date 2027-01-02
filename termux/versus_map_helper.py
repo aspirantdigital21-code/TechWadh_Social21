@@ -226,7 +226,6 @@ def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector
             base_urls = [
                 f"https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
             ]
-            # Crisp light/white borders & state/country/city labels (never dark-on-dark!)
             ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
             ref_alpha = 0.88
         elif map_style == "clean_editorial":
@@ -290,11 +289,12 @@ def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector
         canvas = ImageEnhance.Contrast(canvas).enhance(1.08)
         warm = Image.new("RGB", canvas.size, (248, 245, 238))
         canvas = Image.blend(canvas, warm, 0.12)
-        # Darken light-gray reference ink slightly so neighboring state/country names pop sharply
-        ref_rgb = ImageEnhance.Brightness(ref_canvas.convert("RGB")).enhance(0.68)
-        ref_rgb = ImageEnhance.Contrast(ref_rgb).enhance(1.35)
+        # Preserve alpha channel while darkening light-gray reference ink for crisp readability
+        ref_alpha_ch = ref_canvas.split()[3]
+        ref_rgb = ImageEnhance.Brightness(ref_canvas.convert("RGB")).enhance(0.62)
+        ref_rgb = ImageEnhance.Contrast(ref_rgb).enhance(1.30)
         ref_canvas = ref_rgb.convert("RGBA")
-        # Restore original alpha from ref_canvas? We need to preserve alpha before converting
+        ref_canvas.putalpha(ref_alpha_ch)
     else:  # dof_satellite
         canvas = ImageEnhance.Brightness(canvas).enhance(0.68)
         canvas = ImageEnhance.Contrast(canvas).enhance(1.12)
@@ -305,9 +305,6 @@ def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector
 
     # 2. Composite CRISP UNBLURRED borders & neighboring state/country labels ON TOP
     out_rgba = canvas.convert("RGBA")
-    if map_style == "clean_editorial":
-        # Re-read alpha cleanly before darkening RGB
-        pass
     out_rgba.alpha_composite(ref_canvas)
     return out_rgba.convert("RGB"), center_px, center_py, n
 
