@@ -12,9 +12,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAP_CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
 os.makedirs(MAP_CACHE_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/6.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/6.1 (contact: local-render)"}
 TILE_SZ = 512
-RIG_VERSION = "v5_sharp"
+RIG_VERSION = "v6_rich"
 
 
 def _slug(text):
@@ -112,27 +112,28 @@ def _query_nominatim(place_name):
 
 
 def _render_dark_grid(width, height):
-    img = Image.new("RGB", (width, height), (11, 18, 32))
+    img = Image.new("RGB", (width, height), (14, 24, 42))
     d = ImageDraw.Draw(img)
     for x in range(0, width, 60):
-        d.line([(x, 0), (x, height)], fill=(20, 32, 52), width=1)
+        d.line([(x, 0), (x, height)], fill=(24, 38, 62), width=1)
     for y in range(0, height, 60):
-        d.line([(0, y), (width, y)], fill=(20, 32, 52), width=1)
+        d.line([(0, y), (width, y)], fill=(24, 38, 62), width=1)
     return img
 
 
-def _apply_cinematic_vignette(img_rgba, strength=140):
+def _apply_cinematic_vignette(img_rgba, strength=82):
+    """Subtle edge vignette that keeps surrounding world map rich and visible."""
     w, h = img_rgba.size
     sw, sh = 180, 180
     vig = Image.new("L", (sw, sh), 0)
     px = vig.load()
     cx, cy = sw / 2.0, sh / 2.0
     for y in range(sh):
-        ny = (y - cy) / (sh * 0.54)
+        ny = (y - cy) / (sh * 0.56)
         for x in range(sw):
-            nx = (x - cx) / (sw * 0.54)
+            nx = (x - cx) / (sw * 0.56)
             dist = math.hypot(nx, ny)
-            val = max(0.0, min(1.0, (dist - 0.56) / 0.72))
+            val = max(0.0, min(1.0, (dist - 0.62) / 0.68))
             px[x, y] = int((val * val) * strength)
     vig = vig.resize((w, h), Image.Resampling.BILINEAR)
     dark = Image.new("RGBA", (w, h), (3, 7, 16, 255))
@@ -141,7 +142,23 @@ def _apply_cinematic_vignette(img_rgba, strength=140):
 
 
 def _fetch_satellite_canvas(cx, cy, zoom, width, height, include_borders=True):
-    """Fetch Esri World Imagery satellite terrain + crisp subtle borders/neighbor labels."""
+    """
+    Fetch Esri World Imagery satellite terrain + crisp borders/neighbor labels.
+    Auto-steps zoom down if tile count exceeds 64 and retries fallback tiles
+    so surrounding parts of the world map NEVER appear blank!
+    """
+    while zoom > 2:
+        n_test = 2 ** zoom
+        cpx = cx * n_test * TILE_SZ
+        cpy = cy * n_test * TILE_SZ
+        tx0_t = int(math.floor((cpx - width / 2.0) / TILE_SZ))
+        tx1_t = int(math.floor((cpx + width / 2.0) / TILE_SZ))
+        ty0_t = int(math.floor((cpy - height / 2.0) / TILE_SZ))
+        ty1_t = int(math.floor((cpy + height / 2.0) / TILE_SZ))
+        if (tx1_t - tx0_t + 1) * (ty1_t - ty0_t + 1) <= 64:
+            break
+        zoom -= 1
+
     n = 2 ** zoom
     center_px = cx * n * TILE_SZ
     center_py = cy * n * TILE_SZ
@@ -157,32 +174,42 @@ def _fetch_satellite_canvas(cx, cy, zoom, width, height, include_borders=True):
     ty1 = int(math.floor(bottom_px / TILE_SZ))
 
     canvas = _render_dark_grid(width, height)
-    if (tx1 - tx0 + 1) * (ty1 - ty0 + 1) > 64:
-        return canvas, center_px, center_py, n
-
     coords = [(tx, ty) for tx in range(tx0, tx1 + 1) for ty in range(ty0, ty1 + 1) if 0 <= ty < n]
 
     def _load_tile(pair):
         tx, ty = pair
         tx_wrap = tx % n
-        sat_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
+        base_urls = [
+            f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
+            f"https://server.arcgisonline.com/ArcGIS/rest/services/NatGeo_World_Map/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
+            f"https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{zoom}/{ty}/{tx_wrap}",
+        ]
         ref_url = f"https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{zoom}/{ty}/{tx_wrap}"
-        try:
-            tile = Image.open(io.BytesIO(_fetch_bytes(sat_url, timeout=8))).convert("RGBA")
-            if include_borders:
-                try:
-                    ref = Image.open(io.BytesIO(_fetch_bytes(ref_url, timeout=5))).convert("RGBA")
-                    r_alpha = ref.split()[3].point(lambda p: int(p * 0.50))
-                    ref.putalpha(r_alpha)
-                    tile = Image.alpha_composite(tile, ref)
-                except Exception:
-                    pass
-            tile = tile.convert("RGB")
-            if tile.size != (TILE_SZ, TILE_SZ):
-                tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.LANCZOS)
-            return tx, ty, tile
-        except Exception:
+
+        tile = None
+        for url in base_urls:
+            try:
+                tile = Image.open(io.BytesIO(_fetch_bytes(url, timeout=9))).convert("RGBA")
+                break
+            except Exception:
+                continue
+        if tile is None:
             return None
+
+        if include_borders:
+            try:
+                ref = Image.open(io.BytesIO(_fetch_bytes(ref_url, timeout=6))).convert("RGBA")
+                # 78% opacity so neighbouring countries, states & cities stay crisp and readable
+                r_alpha = ref.split()[3].point(lambda p: int(p * 0.78))
+                ref.putalpha(r_alpha)
+                tile = Image.alpha_composite(tile, ref)
+            except Exception:
+                pass
+
+        tile = tile.convert("RGB")
+        if tile.size != (TILE_SZ, TILE_SZ):
+            tile = tile.resize((TILE_SZ, TILE_SZ), Image.Resampling.LANCZOS)
+        return tx, ty, tile
 
     with ThreadPoolExecutor(max_workers=8) as ex:
         for res in ex.map(_load_tile, coords):
@@ -190,9 +217,10 @@ def _fetch_satellite_canvas(cx, cy, zoom, width, height, include_borders=True):
                 tx, ty, tile = res
                 canvas.paste(tile, (int(round(tx * TILE_SZ - left_px)), int(round(ty * TILE_SZ - top_px))))
 
-    canvas = ImageEnhance.Brightness(canvas).enhance(0.76)
-    canvas = ImageEnhance.Contrast(canvas).enhance(1.14)
-    canvas = ImageEnhance.Color(canvas).enhance(0.92)
+    # Rich, vibrant satellite grade so the whole world map looks alive (never muddy/blank)
+    canvas = ImageEnhance.Brightness(canvas).enhance(0.86)
+    canvas = ImageEnhance.Contrast(canvas).enhance(1.12)
+    canvas = ImageEnhance.Color(canvas).enhance(1.06)
     return canvas, center_px, center_py, n
 
 
@@ -286,6 +314,41 @@ def _draw_map_label_pill(base_rgba, cx, cy, text, accent_rgb=(250, 204, 21), fon
     d.text((tx, ty), clean, font=font, fill=(255, 255, 255, 255))
 
 
+def _draw_flight_arc(base_rgba, p1, p2):
+    """Draw a glowing curved dashed flight-path arc connecting Left <-> Right on the master map."""
+    x1, y1 = p1
+    x2, y2 = p2
+    dist = math.hypot(x2 - x1, y2 - y1)
+    if dist < 80:
+        return
+
+    # Control point lifted slightly upward for a natural geographic curve
+    mx, my = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    lift = min(220.0, dist * 0.22)
+    cx, cy = mx, my - lift
+
+    steps = max(28, int(dist / 22))
+    pts = []
+    for i in range(steps + 1):
+        t = i / float(steps)
+        inv = 1.0 - t
+        px = inv * inv * x1 + 2.0 * inv * t * cx + t * t * x2
+        py = inv * inv * y1 + 2.0 * inv * t * cy + t * t * y2
+        pts.append((px, py))
+
+    # Soft glow under dashed route
+    glow = Image.new("RGBA", base_rgba.size, (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow)
+    for i in range(0, len(pts) - 1, 2):
+        gd.line([pts[i], pts[i + 1]], fill=(250, 204, 21, 145), width=9)
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=5))
+    base_rgba.alpha_composite(glow)
+
+    d = ImageDraw.Draw(base_rgba)
+    for i in range(0, len(pts) - 1, 2):
+        d.line([pts[i], pts[i + 1]], fill=(255, 255, 255, 225), width=4)
+
+
 def _paint_territory_on_canvas(
     base_rgba, base_rgb, info, place_name, side,
     center_px, center_py, n, width, height,
@@ -371,7 +434,7 @@ def _paint_territory_on_canvas(
     for pts in px_polys:
         odraw.line(pts + [pts[0]], fill=(255, 255, 255, 255), width=5)
 
-    # 4. Smart Label Placement: if territory is small (like Goa), pin pill BELOW it so shape stays 100% visible
+    # 4. Smart Label Placement
     if draw_label:
         lcx = (bbox[0] + bbox[2]) // 2
         if bh < 210 or bw < 220:
@@ -385,11 +448,6 @@ def _paint_territory_on_canvas(
 
 
 def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info=None):
-    """
-    Build a razor-sharp dedicated high-zoom 3D satellite canvas for ONE place.
-    Default size is 1240x2204 (~1.15x of 1080x1920) so slow zoom-in NEVER upscales
-    past 1:1 pixels (zero blur even on tiny states like Goa!).
-    """
     slug = _slug(place_name)
     side_tag = "right" if side == "right" else "left"
     cache_path = os.path.join(MAP_CACHE_DIR, f"{slug}_{side_tag}_{RIG_VERSION}_{width}x{height}.png")
@@ -426,7 +484,7 @@ def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info
         zoom = 10
 
     base, center_px, center_py, n = _fetch_satellite_canvas(cx, cy, zoom, width, height, include_borders=True)
-    base_rgba = _apply_cinematic_vignette(base.convert("RGBA"), strength=135)
+    base_rgba = _apply_cinematic_vignette(base.convert("RGBA"), strength=82)
     _paint_territory_on_canvas(
         base_rgba, base, info, place_name, side_tag,
         center_px, center_py, n, width, height, label_size=38, draw_label=True,
@@ -460,8 +518,8 @@ def _make_cam_box(bbox, canvas_w, canvas_h, target_w=1080, target_h=1920, fill_r
 
 def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920):
     """
-    Hybrid 2-Layer Razor-Sharp Map Rig + Cached Country Flags for VS Intro/Outro:
-      - master: shared wide regional/world canvas used for Intro, Outro & 0.58s fly-over
+    Hybrid 2-Layer Razor-Sharp Map Rig + Glowing Flight-Path Arc + Cached Country Flags:
+      - master: shared wide regional/world canvas with rich borders & curved flight-path arc
       - hi_res['left'] & hi_res['right']: dedicated supersampled 1240x2204 sharp canvases
       - flags['left'] & flags['right']: RGBA flag images (None for non-countries)
     """
@@ -536,7 +594,12 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920):
     if not l_bbox or not r_bbox:
         return {"master": None, "cams": None, "hi_res": {}, "flags": {}, "ok": False}
 
-    base_rgba = _apply_cinematic_vignette(base_rgba, strength=95)
+    # Connect both places with a glowing dashed flight-path arc
+    l_ctr = ((l_bbox[0] + l_bbox[2]) / 2.0, (l_bbox[1] + l_bbox[3]) / 2.0)
+    r_ctr = ((r_bbox[0] + r_bbox[2]) / 2.0, (r_bbox[1] + r_bbox[3]) / 2.0)
+    _draw_flight_arc(base_rgba, l_ctr, r_ctr)
+
+    base_rgba = _apply_cinematic_vignette(base_rgba, strength=65)
     master_rgb = base_rgba.convert("RGB")
 
     both_bbox = (

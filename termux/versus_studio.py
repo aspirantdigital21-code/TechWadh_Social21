@@ -63,10 +63,10 @@ WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
 os.makedirs(WORK_DIR, exist_ok=True)
 WHOOSH_SFX = os.path.join(BASE_DIR, "intro_whoosh.wav")
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/6.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/6.1 (contact: local-render)"}
 _FONT_CACHE = {}
-_DIM_LAYER = Image.new("RGBA", (W, H), (4, 8, 18, 30))
-_HEAVY_DIM = Image.new("RGBA", (W, H), (5, 10, 22, 138))
+_DIM_LAYER = Image.new("RGBA", (W, H), (4, 8, 18, 24))
+_HEAVY_DIM = Image.new("RGBA", (W, H), (5, 10, 22, 128))
 
 
 def get_font(size):
@@ -135,7 +135,6 @@ _DEV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
 
 
 def _devanagari_to_hinglish(text):
-    """Convert Devanagari Hindi VO to crisp readable Hinglish for 100% glitch-free Pillow captions."""
     s = str(text or "").translate(_DEV_DIGITS)
     if not any("\u0900" <= ch <= "\u097f" for ch in s):
         return re.sub(r"\s+", " ", s).strip()
@@ -145,7 +144,6 @@ def _devanagari_to_hinglish(text):
     i = 0
     while i < n:
         ch = s[i]
-        # Handle nukta combinations
         if i + 1 < n and s[i + 1] == "़" and (ch + "़") in _DEV_CONSONANTS:
             cons = _DEV_CONSONANTS[ch + "़"]
             i += 2
@@ -176,7 +174,6 @@ def _devanagari_to_hinglish(text):
             i += 1
             continue
 
-        # Attach vowel/matra/halant after consonant
         if i < n and s[i] == "्":
             out.append(cons)
             i += 1
@@ -184,7 +181,6 @@ def _devanagari_to_hinglish(text):
             out.append(cons + _DEV_MATRAS[s[i]])
             i += 1
         else:
-            # Schwa deletion at word end
             at_end = (i >= n) or (not ("\u0900" <= s[i] <= "\u097f")) or (s[i] in ("।", "॥"))
             out.append(cons if at_end else cons + "a")
 
@@ -219,10 +215,6 @@ def _ensure_pop_sfx():
 
 
 def _ensure_bgm_loop():
-    """
-    Custom BGM override first (drop any trending mp3/wav as versus_bgm.mp3),
-    falling back to clean built-in 116 BPM Reels groove.
-    """
     custom_candidates = [
         os.environ.get("VERSUS_BGM_PATH", "").strip(),
         os.path.join(BASE_DIR, "versus_bgm.mp3"),
@@ -390,7 +382,6 @@ def load_premium_element(path, side="left", query="", target_size=(540, 360)):
 
 
 def auto_generate_tts(text, out_audio):
-    """Consistent locked voice + energetic +15% speed with 3x retry."""
     clean_text = re.sub(r"\s+", " ", str(text or "").strip())
     if not clean_text:
         return None
@@ -676,7 +667,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
 
 
 # ---------------------------------------------------------------------------
-# Bold Reference-Style Typography + Synced Captions + Round HUD
+# Bold Reference-Style Typography + Balanced Synced Captions + Round HUD
 # ---------------------------------------------------------------------------
 
 def _fit_wrapped_text(text, max_width=880, max_lines=2, start_size=64, min_size=36):
@@ -838,7 +829,7 @@ def _build_outlined_text_overlay(text, start_size=66, max_width=880, fill_rgb=(2
 def _build_synced_caption_frames(caption_text, chunk_size=3):
     """
     Pre-render live 2-3 word caption sprites with active-word yellow highlight.
-    Returns list of (word_index, RGBA_sprite) — zero per-frame text layout overhead!
+    Balances chunks so a lone orphan word (like single 'HAI') NEVER appears at the end!
     """
     clean = re.sub(r"\s+", " ", str(caption_text or "").strip())
     if not clean:
@@ -852,10 +843,17 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
     gap = 16
     tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
 
-    chunks = [words[i:i + chunk_size] for i in range(0, len(words), chunk_size)]
+    # Avoid 3+1 orphan endings (e.g. 7 or 10 words -> split last 4 as 2+2)
+    if chunk_size == 3 and len(words) >= 4 and len(words) % 3 == 1:
+        head = words[:-4]
+        chunks = [head[i:i + 3] for i in range(0, len(head), 3)]
+        chunks.append(words[-4:-2])
+        chunks.append(words[-2:])
+    else:
+        chunks = [words[i:i + chunk_size] for i in range(0, len(words), chunk_size)]
+
     sprites = []
     for ch_words in chunks:
-        # Measure chunk words
         w_info = []
         total_w = 0
         max_h = 0
@@ -873,7 +871,6 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
         for active_i in range(len(ch_words)):
             canvas = Image.new("RGBA", (cw + 8, ch_h + 10), (0, 0, 0, 0))
             d = ImageDraw.Draw(canvas)
-            # Dark translucent backing pill for legibility over any satellite terrain
             d.rounded_rectangle([4, 4, 4 + cw, 4 + ch_h], radius=18, fill=(8, 12, 22, 185))
             cur_x = 4 + pad_x
             for j, (w, ww, wh, ox, oy) in enumerate(w_info):
@@ -888,11 +885,9 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
 
 
 def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left"):
-    """Top safe-zone sleek ROUND X/N counter + thin animated progress bar."""
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     d = ImageDraw.Draw(img)
 
-    # 1. Thin top progress bar (y=118)
     bar_x0, bar_x1, bar_y = 90, W - 90, 118
     bar_h = 8
     d.rounded_rectangle([bar_x0, bar_y, bar_x1, bar_y + bar_h], radius=4, fill=(255, 255, 255, 55))
@@ -900,7 +895,6 @@ def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left")
     if fill_w > 4:
         d.rounded_rectangle([bar_x0, bar_y, bar_x0 + fill_w, bar_y + bar_h], radius=4, fill=(*accent, 245))
 
-    # 2. Sleek ROUND pill centered below bar (y=140)
     txt = f"ROUND {round_idx} / {total_rounds}"
     font = get_font(26)
     bb = d.textbbox((0, 0), txt, font=font)
@@ -913,15 +907,25 @@ def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left")
     d.text((x0 + px - bb[0], y0 + py - bb[1]), txt, font=font, fill=(255, 255, 255, 255))
 
 
+def _place_short_code(label):
+    """Smart 2-3 letter badge code (e.g. Amritsar -> AMR, Ahmedabad -> AHM, Uttar Pradesh -> UP)."""
+    words = [re.sub(r"[^A-Za-z0-9]", "", w) for w in str(label or "").split()]
+    words = [w for w in words if w]
+    if not words:
+        return "VS"
+    if len(words) >= 2:
+        return (words[0][0] + words[1][0]).upper()
+    return words[0][:3].upper()
+
+
 def _make_flag_badge(flag_img, label, side="left", size=(330, 220)):
-    """Build a crisp rounded flag card (or gradient badge if state/city) for Intro & Outro."""
+    """Build a crisp rounded flag card (or smart 3-letter gradient badge for cities/states)."""
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     bw, bh = size
     pad = 24
     canvas = Image.new("RGBA", (bw + pad * 2, bh + pad * 2 + 62), (0, 0, 0, 0))
     d = ImageDraw.Draw(canvas)
 
-    # Drop shadow
     sh = Image.new("L", canvas.size, 0)
     ImageDraw.Draw(sh).rounded_rectangle([pad, pad + 10, pad + bw, pad + bh + 10], radius=24, fill=200)
     sh = sh.filter(ImageFilter.GaussianBlur(radius=14))
@@ -933,12 +937,18 @@ def _make_flag_badge(flag_img, label, side="left", size=(330, 220)):
         card = ImageOps.fit(flag_img.convert("RGB"), (bw, bh), Image.Resampling.LANCZOS).convert("RGBA")
     else:
         c1 = (249, 115, 22) if side == "left" else (14, 165, 233)
+        c2 = (234, 88, 12) if side == "left" else (37, 99, 235)
         card = Image.new("RGBA", (bw, bh), (*c1, 255))
         cd = ImageDraw.Draw(card)
-        initials = "".join(w[0] for w in str(label).split()[:2]).upper() or "VS"
-        f_big = get_font(86)
-        bb = cd.textbbox((0, 0), initials, font=f_big)
-        cd.text(((bw - (bb[2] - bb[0])) // 2 - bb[0], (bh - (bb[3] - bb[1])) // 2 - bb[1]), initials, font=f_big, fill=(255, 255, 255, 255))
+        # Subtle two-tone bottom sheen
+        cd.rectangle([0, bh // 2, bw, bh], fill=(*c2, 255))
+        code = _place_short_code(label)
+        f_big = get_font(74 if len(code) >= 3 else 88)
+        bb = cd.textbbox((0, 0), code, font=f_big)
+        tx = (bw - (bb[2] - bb[0])) // 2 - bb[0]
+        ty = (bh - (bb[3] - bb[1])) // 2 - bb[1]
+        cd.text((tx + 4, ty + 6), code, font=f_big, fill=(0, 0, 0, 120))
+        cd.text((tx, ty), code, font=f_big, fill=(255, 255, 255, 255))
 
     mask = Image.new("L", (bw, bh), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, bw, bh], radius=24, fill=255)
@@ -946,7 +956,6 @@ def _make_flag_badge(flag_img, label, side="left", size=(330, 220)):
     canvas.paste(card, (pad, pad), card)
     d.rounded_rectangle([pad, pad, pad + bw, pad + bh], radius=24, outline=(*accent, 250), width=6)
 
-    # Place name below flag
     lbl = str(label or "").strip().upper()
     f_lbl = get_font(34 if len(lbl) <= 12 else 28)
     bb = d.textbbox((0, 0), lbl, font=f_lbl, stroke_width=5)
@@ -985,7 +994,6 @@ def _prepare_beat_overlays(beat, idx, place_label):
     else:
         beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=60, max_width=860)
 
-    # Pre-render live 2-3 word synced Hinglish captions
     raw_cap = str(beat.get("caption_rom") or "").strip()
     if not raw_cap:
         raw_cap = _devanagari_to_hinglish(beat.get("vo") or "")
@@ -1099,7 +1107,6 @@ def _paste_pop_scale(dst, overlay, cx, cy, progress):
 
 
 def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration):
-    """1.5s Viral VS Intro Hook: wide map zoom + side flags slam + VS emblem + title."""
     bg = _render_wide_bg(rig, bg_cache, t_local / max(0.1, duration)).convert("RGBA")
     bg.alpha_composite(_HEAVY_DIM)
 
@@ -1109,18 +1116,14 @@ def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration):
     title_ov = intro_assets["title_ov"]
     sub_ov = intro_assets["sub_ov"]
 
-    # Flags slide in from left & right (0.0 -> 0.36s)
     p_slide = ease_out_back(min(1.0, t_local / 0.36))
     lx = int(-260 + (285 + 260) * p_slide)
     rx = int(W + 260 - (W + 260 - (W - 285)) * p_slide)
     bg.paste(left_badge, (lx - left_badge.width // 2, 820 - left_badge.height // 2), left_badge)
     bg.paste(right_badge, (rx - right_badge.width // 2, 820 - right_badge.height // 2), right_badge)
 
-    # VS emblem slam (0.18 -> 0.46s)
     if t_local >= 0.18:
         _paste_pop_scale(bg, vs_emblem, W // 2, 790, min(1.0, (t_local - 0.18) / 0.28))
-
-    # Bold top headline + bottom hook
     if t_local >= 0.10 and title_ov is not None:
         _paste_pop_scale(bg, title_ov, W // 2, 500, min(1.0, (t_local - 0.10) / 0.28))
     if t_local >= 0.38 and sub_ov is not None:
@@ -1130,7 +1133,6 @@ def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration):
 
 
 def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration):
-    """2.2s Viral Side-by-Side Flag Outro CTA."""
     bg = _render_wide_bg(rig, bg_cache, 1.0 - t_local / max(0.1, duration)).convert("RGBA")
     bg.alpha_composite(_HEAVY_DIM)
 
@@ -1156,26 +1158,22 @@ def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration):
 def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_beats, prev_side=None):
     side = beat.get("side", "left")
 
-    # 1. Hybrid 2-Layer Razor-Sharp Satellite Map with Fly-Over Camera
     cam_frame = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
     img = cam_frame.convert("RGBA")
 
     if t_local >= 0.56:
         img.alpha_composite(_DIM_LAYER)
 
-    # 2. Top Safe-Zone Round Counter + Thin Progress Bar
     total_rounds = max(1, (total_beats + 1) // 2)
     cur_round = min(total_rounds, (beat_idx // 2) + 1)
     overall_p = (beat_idx + (t_local / max(0.1, duration))) / float(max(1, total_beats))
     _draw_round_hud(img, cur_round, total_rounds, overall_p, side=side)
 
-    # 3. Bigger Tilted Die-Cut Sticker / Collage Card ABOVE the map
     asset = beat.get("_asset")
     if asset is not None and t_local >= 0.56:
         ep = min(1.0, (t_local - 0.56) / 0.24)
         _paste_pop_scale(img, asset, W // 2, 495, ep)
 
-    # 4. Bold Kicker + Viral Title BELOW the map
     kicker_pill = beat.get("_kicker_pill")
     brush_main = beat.get("_brush_main")
     sparks_main = beat.get("_sparks_main")
@@ -1198,10 +1196,8 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
         elif outline_main is not None:
             _paste_pop_scale(img, outline_main, W // 2, anchor_y, tp_txt)
 
-    # 5. Live 2-3 Word Synced Captions (Bottom Safe Zone y=1615)
     cap_sprites = beat.get("_caption_sprites") or []
     if cap_sprites:
-        # Spread words across actual VO duration (slight 0.08s lead-in)
         cap_p = max(0.0, min(0.999, (t_local - 0.06) / max(0.25, duration - 0.16)))
         sp_idx = int(cap_p * len(cap_sprites))
         cap_img = cap_sprites[sp_idx]
@@ -1213,7 +1209,6 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
 
 
 def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, whoosh_path=None, whoosh_vol=0.28, pop_path=None, pop_delay_ms=560):
-    """Unified H.264 Main L4.0 + AAC 44.1kHz stereo segment encoder."""
     cmd = [
         "ffmpeg", "-y",
         "-f", "rawvideo", "-vcodec", "rawvideo",
@@ -1288,7 +1283,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         data = json.load(f)
 
     side_labels = _parse_side_labels(data)
-    print(f"[Versus Studio v6] Building razor-sharp map rig for {side_labels[0]} vs {side_labels[1]}...")
+    print(f"[Versus Studio v6.1] Building rich razor-sharp map rig for {side_labels[0]} vs {side_labels[1]}...")
 
     rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H)
     bg_cache = {}
@@ -1344,7 +1339,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     prev_side = None
     total_beats = len(beats)
     bgm_label = "CUSTOM-BGM" if is_custom_bgm else "BUILT-IN-BGM"
-    print(f"[Versus Studio v6] Rendering {total_beats} beats (HUD + Live Captions + {bgm_label})...")
+    print(f"[Versus Studio v6.1] Rendering {total_beats} beats (HUD + Balanced Captions + {bgm_label})...")
 
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
@@ -1443,7 +1438,6 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
                 stderr=subprocess.PIPE,
             )
 
-        # Mix BGM (custom or procedural) + smooth 0.8s ending audio fade-out
         total_dur = get_media_duration(merged_raw, 30.0)
         fade_st = max(0.2, total_dur - 0.85)
         bgm_vol = 0.12 if is_custom_bgm else 0.14
@@ -1477,7 +1471,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         os.replace(tmp_out, output_mp4)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
-    print(f"Rendered Versus Studio v6 video: {output_mp4}")
+    print(f"Rendered Versus Studio v6.1 video: {output_mp4}")
 
 
 if __name__ == "__main__":
