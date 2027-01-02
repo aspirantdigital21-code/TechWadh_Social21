@@ -1,4 +1,3 @@
-import hashlib
 import io
 import os
 import re
@@ -14,7 +13,6 @@ import tempfile
 import sys
 import urllib.parse
 import urllib.request
-from concurrent.futures import ThreadPoolExecutor
 from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageFilter
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -39,7 +37,6 @@ try:
         fetch_transparent_wikimedia_png,
         is_bad_thumbnail,
         is_landmark_query,
-        is_mismatched_celebration_photo,
         is_mismatched_market_photo,
         is_rejected_biography,
         is_rejected_corporate_building,
@@ -68,26 +65,25 @@ except Exception:
     def is_mismatched_market_photo(_t, _u, _q):
         return False
 
-    def is_mismatched_celebration_photo(_t, _u, _q):
-        return False
-
 W, H = 1080, 1920
 FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
-TTS_CACHE_DIR = os.path.join(WORK_DIR, "tts")
 os.makedirs(WORK_DIR, exist_ok=True)
-os.makedirs(TTS_CACHE_DIR, exist_ok=True)
 WHOOSH_SFX = os.path.join(BASE_DIR, "intro_whoosh.wav")
 STYLE_CFG_PATHS = (
     "/sdcard/Movies/NewsReel/assets/versus_map_style.json",
     os.path.join(BASE_DIR, "versus_map_style.json"),
 )
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/9.2 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/8.0 (contact: local-render)"}
 _FONT_CACHE = {}
+_DIM_LAYER_DARK = Image.new("RGBA", (W, H), (4, 8, 18, 20))
+_DIM_LAYER_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 10))
+_HEAVY_DIM_DARK = Image.new("RGBA", (W, H), (5, 10, 22, 148))
+_HEAVY_DIM_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 132))
 
 
-def _make_top_scrim(height=200, max_alpha=145):
+def _make_top_scrim(height=210, max_alpha=155):
     scrim = Image.new("RGBA", (W, height), (0, 0, 0, 0))
     d = ImageDraw.Draw(scrim)
     for y in range(height):
@@ -97,7 +93,7 @@ def _make_top_scrim(height=200, max_alpha=145):
     return scrim
 
 
-_TOP_SCRIM = _make_top_scrim(200, 145)
+_TOP_SCRIM = _make_top_scrim(210, 155)
 
 
 def resolve_map_style(script_json_path, data, cli_style=None):
@@ -351,11 +347,11 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
             enc = urllib.parse.quote(clean_q)
             url = (
                 "https://en.wikipedia.org/w/api.php?action=query&format=json"
-                f"&generator=search&gsrsearch={enc}&gsrlimit=6"
+                f"&generator=search&gsrsearch={enc}&gsrlimit=8"
                 "&prop=pageimages|description&piprop=thumbnail&pithumbsize=800"
             )
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=7) as resp:
+            with urllib.request.urlopen(req, timeout=10) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             pages = (data.get("query") or {}).get("pages") or {}
             sorted_pages = sorted(pages.values(), key=lambda p: p.get("index", 99))
@@ -374,10 +370,8 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
                     continue
                 if is_mismatched_market_photo(p_title, thumb, clean_q):
                     continue
-                if is_mismatched_celebration_photo(p_title, thumb, clean_q):
-                    continue
                 ireq = urllib.request.Request(thumb, headers=HEADERS)
-                with urllib.request.urlopen(ireq, timeout=8) as ir:
+                with urllib.request.urlopen(ireq, timeout=10) as ir:
                     raw = ir.read()
                 if len(raw) > 3000:
                     img = Image.open(io.BytesIO(raw)).convert("RGBA")
@@ -422,7 +416,7 @@ def auto_fetch_image(query, out_path, fallback_query=None, strip_places=None):
                 [sys.executable, imgsearch_py, query, out_path],
                 [sys.executable, imgsearch_py, "--query", query, "--out", out_path],
             ]:
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=14)
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=18)
                 if res.returncode == 0 and os.path.exists(out_path) and os.path.getsize(out_path) > 2500:
                     if looks_like_map_or_diagram(out_path):
                         try:
@@ -436,11 +430,11 @@ def auto_fetch_image(query, out_path, fallback_query=None, strip_places=None):
     return None
 
 
-def load_premium_element(path, side="left", query="", target_size=(520, 345)):
+def load_premium_element(path, side="left", query="", target_size=(540, 360)):
     if not path or not os.path.exists(path):
         return None, False
     if _HAS_CUTOUT_ENGINE:
-        return prepare_versus_subject(path, query=query, side=side, max_size=(600, 420))
+        return prepare_versus_subject(path, query=query, side=side, max_size=(620, 440))
     try:
         img = Image.open(path).convert("RGBA")
         photo = ImageOps.fit(img.convert("RGB"), target_size, Image.Resampling.LANCZOS).convert("RGBA")
@@ -449,106 +443,19 @@ def load_premium_element(path, side="left", query="", target_size=(520, 345)):
         return None, False
 
 
-# ---------------------------------------------------------------------------
-# Bulletproof Voice Engine: Reuse Job Voices + Sequential Cached TTS (ZERO MUTE!)
-# ---------------------------------------------------------------------------
-
-def _find_existing_job_voice(job_dir, idx, total_beats):
-    """
-    AutoJs6 already generates Voice 1/N..N/N in the job folder before launching
-    versus_studio.py! Reusing those avoids duplicate Edge-TTS rate-limiting.
-    """
-    if not job_dir or not os.path.isdir(job_dir):
-        return None
-    # Check both 0-based and 1-based naming conventions used by InfoReel/AutoJs6
-    candidates = [
-        f"voice_{idx}.mp3", f"voice_{idx + 1}.mp3",
-        f"v{idx}.mp3", f"v{idx + 1}.mp3",
-        f"vo_{idx}.mp3", f"vo_{idx + 1}.mp3",
-        f"scene_{idx}.mp3", f"scene_{idx + 1}.mp3",
-        f"audio_{idx}.mp3", f"audio_{idx + 1}.mp3",
-        f"s{idx}.mp3", f"s{idx + 1}.mp3",
-        f"voice_{idx}.wav", f"voice_{idx + 1}.wav",
-        f"v{idx}.wav", f"v{idx + 1}.wav",
-        f"scene_{idx}.wav", f"scene_{idx + 1}.wav",
-    ]
-    # Prefer 1-based match if index 0 doesn't exist (e.g., voice_1..voice_8)
-    has_zero = any(
-        os.path.exists(os.path.join(job_dir, f"{pref}0.{ext}"))
-        for pref in ("voice_", "v", "vo_", "scene_", "audio_", "s")
-        for ext in ("mp3", "wav")
-    )
-    if has_zero:
-        ordered = [c for c in candidates if re.search(rf"(?<!\d){idx}\.", c)]
-    else:
-        ordered = [c for c in candidates if re.search(rf"(?<!\d){idx + 1}\.", c)]
-
-    for name in ordered:
-        p = os.path.join(job_dir, name)
-        if os.path.exists(p) and os.path.getsize(p) > 800:
-            return p
-    return None
-
-
-def _trim_silence_and_pace(src_audio, out_audio, tempo=1.0):
-    """Trim leading/trailing silence from TTS so captions & voice sync to the exact millisecond."""
-    if not src_audio or not os.path.exists(src_audio):
-        return None
-    afilters = [
-        "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-45dB",
-        "areverse",
-        "silenceremove=start_periods=1:start_silence=0.04:start_threshold=-45dB",
-        "areverse",
-    ]
-    if abs(tempo - 1.0) > 0.02:
-        afilters.append(f"atempo={tempo:.2f}")
-    try:
-        res = subprocess.run(
-            [
-                "ffmpeg", "-y", "-i", src_audio,
-                "-af", ",".join(afilters),
-                "-c:a", "libmp3lame", "-q:a", "4", "-ar", "44100", out_audio,
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            timeout=15,
-        )
-        if res.returncode == 0 and os.path.exists(out_audio) and os.path.getsize(out_audio) > 500:
-            return out_audio
-    except Exception:
-        pass
-    return src_audio
-
-
-def auto_generate_tts(text, out_audio, force_voice=None):
-    """
-    Sequential, cached, multi-fallback TTS generator (ZERO silent beats!):
-      1. Local hash cache in _versus_cache/tts/
-      2. edge-tts (4 retries with progressive backoff)
-      3. termux/tts.py helper
-      4. gTTS / Google Translate TTS fallback (never leaves a beat MUTE!)
-    """
+def auto_generate_tts(text, out_audio):
     clean_text = re.sub(r"\s+", " ", str(text or "").strip())
     if not clean_text:
         return None
 
-    locked_voice = (force_voice or os.environ.get("VERSUS_TTS_VOICE", "hi-IN-MadhurNeural")).strip() or "hi-IN-MadhurNeural"
+    locked_voice = os.environ.get("VERSUS_TTS_VOICE", "hi-IN-MadhurNeural").strip() or "hi-IN-MadhurNeural"
     tts_rate = os.environ.get("VERSUS_TTS_RATE", "+18%").strip() or "+18%"
     tts_pitch = os.environ.get("VERSUS_TTS_PITCH", "+2Hz").strip() or "+2Hz"
-
-    cache_key = hashlib.md5(f"v92|{locked_voice}|{tts_rate}|{tts_pitch}|{clean_text}".encode("utf-8")).hexdigest()
-    cached_mp3 = os.path.join(TTS_CACHE_DIR, f"{cache_key}.mp3")
-    if os.path.exists(cached_mp3) and os.path.getsize(cached_mp3) > 800:
-        shutil.copy2(cached_mp3, out_audio)
-        return out_audio
-
     has_edge = bool(shutil.which("edge-tts"))
     tts_py = os.path.join(BASE_DIR, "tts.py")
-    raw_tmp = out_audio + ".raw.mp3"
 
-    # 1. Try edge-tts (up to 4 sequential retries — no parallel burst throttling!)
-    if has_edge:
-        for attempt in range(4):
+    for attempt in range(3):
+        if has_edge:
             try:
                 cmd = [
                     "edge-tts",
@@ -556,63 +463,33 @@ def auto_generate_tts(text, out_audio, force_voice=None):
                     "--rate", tts_rate,
                     "--pitch", tts_pitch,
                     "--text", clean_text,
-                    "--write-media", raw_tmp,
+                    "--write-media", out_audio,
                 ]
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=22)
-                if res.returncode == 0 and os.path.exists(raw_tmp) and os.path.getsize(raw_tmp) > 800:
-                    trimmed = _trim_silence_and_pace(raw_tmp, out_audio, tempo=1.0)
-                    try:
-                        shutil.copy2(trimmed, cached_mp3)
-                    except Exception:
-                        pass
-                    return trimmed
-            except Exception:
-                pass
-            time.sleep(0.7 * (attempt + 1))
-
-    # 2. Fallback to local termux/tts.py
-    if os.path.exists(tts_py):
-        for cmd in [
-            [sys.executable, tts_py, clean_text, raw_tmp],
-            [sys.executable, tts_py, "--text", clean_text, "--out", raw_tmp],
-        ]:
-            try:
-                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=22)
-                if res.returncode == 0 and os.path.exists(raw_tmp) and os.path.getsize(raw_tmp) > 800:
-                    trimmed = _trim_silence_and_pace(raw_tmp, out_audio, tempo=1.12)
-                    try:
-                        shutil.copy2(trimmed, cached_mp3)
-                    except Exception:
-                        pass
-                    return trimmed
+                res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                if res.returncode == 0 and os.path.exists(out_audio) and os.path.getsize(out_audio) > 500:
+                    return out_audio
             except Exception:
                 pass
 
-    # 3. Last-resort Google Translate TTS HTTP fallback (zero dependencies, guarantees non-mute!)
-    try:
-        lang = "hi" if any("\u0900" <= ch <= "\u097f" for ch in clean_text) else "en"
-        q = urllib.parse.quote(clean_text[:180])
-        g_url = f"https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl={lang}&q={q}"
-        req = urllib.request.Request(g_url, headers={"User-Agent": "Mozilla/5.0"})
-        with urllib.request.urlopen(req, timeout=10) as resp:
-            raw = resp.read()
-        if len(raw) > 800:
-            with open(raw_tmp, "wb") as f:
-                f.write(raw)
-            trimmed = _trim_silence_and_pace(raw_tmp, out_audio, tempo=1.14)
-            try:
-                shutil.copy2(trimmed, cached_mp3)
-            except Exception:
-                pass
-            return trimmed
-    except Exception:
-        pass
+        if os.path.exists(tts_py):
+            for cmd in [
+                [sys.executable, tts_py, clean_text, out_audio],
+                [sys.executable, tts_py, "--text", clean_text, "--out", out_audio],
+            ]:
+                try:
+                    res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=30)
+                    if res.returncode == 0 and os.path.exists(out_audio) and os.path.getsize(out_audio) > 500:
+                        return out_audio
+                except Exception:
+                    pass
 
-    print(f"  [WARN] All TTS engines failed for: {clean_text[:45]}...")
+        time.sleep(0.9 * (attempt + 1))
+
+    print(f"  [WARN] TTS failed after 3 retries for: {clean_text[:45]}...")
     return None
 
 
-def get_audio_duration(audio_path, default_dur=2.2, min_dur=0.5):
+def get_audio_duration(audio_path, default_dur=2.4):
     if not audio_path or not os.path.exists(audio_path):
         return default_dur
     try:
@@ -626,7 +503,7 @@ def get_audio_duration(audio_path, default_dur=2.2, min_dur=0.5):
             text=True,
             timeout=10,
         )
-        return max(min_dur, float(res.stdout.strip()))
+        return max(1.85, float(res.stdout.strip()) + 0.06)
     except Exception:
         return default_dur
 
@@ -751,7 +628,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 "vo": vo,
                 "caption_rom": cap_rom,
                 "image_query": q,
-                "duration": float(sc.get("duration") or 2.4),
+                "duration": float(sc.get("duration") or 2.6),
                 "style": style_cycle[i % len(style_cycle)],
             })
         return beats
@@ -796,7 +673,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                     "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": vo,
                     "image_query": f"{left_val} {side_labels[0]}",
-                    "duration": 2.4,
+                    "duration": 2.6,
                 })
                 raw_beats.append({
                     "side": "right",
@@ -804,7 +681,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                     "kicker": caption if len(caption.split()) <= 3 else "",
                     "vo": "",
                     "image_query": f"{right_val} {side_labels[1]}",
-                    "duration": 2.4,
+                    "duration": 2.6,
                 })
                 continue
 
@@ -816,7 +693,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 "kicker": kicker_txt,
                 "vo": vo,
                 "image_query": f"{side_labels[0 if resolved_side == 'left' else 1]} {caption}",
-                "duration": 2.4,
+                "duration": 2.6,
             })
             continue
 
@@ -829,7 +706,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
             "kicker": "",
             "vo": vo,
             "image_query": f"{caption} {side_labels[0 if resolved_side == 'left' else 1]}",
-            "duration": 2.4,
+            "duration": 2.6,
         })
 
     if len(raw_beats) < 2:
@@ -840,7 +717,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
                 "kicker": "",
                 "vo": str(sc.get("line") or "").strip(),
                 "image_query": f"{sc.get('caption_en', '')}",
-                "duration": 2.4,
+                "duration": 2.6,
             }
             for i, sc in enumerate(scenes)
         ]
@@ -912,7 +789,7 @@ def _build_kicker_pill(text, side="left"):
     return canvas
 
 
-def _build_torn_brush_overlay(text, seed=1, start_size=58, max_width=860):
+def _build_torn_brush_overlay(text, seed=1, start_size=60, max_width=860):
     lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=36)
     if not lines:
         return None, None
@@ -930,7 +807,7 @@ def _build_torn_brush_overlay(text, seed=1, start_size=58, max_width=860):
         total_lh += lh
     total_lh += line_gap * max(0, len(lines) - 1)
 
-    pad_x, pad_y = 38, 18
+    pad_x, pad_y = 38, 20
     extra_margin = 30
     bw, bh = max_lw + pad_x * 2, total_lh + pad_y * 2
     cw, ch = bw + extra_margin * 2, bh + extra_margin * 2
@@ -977,7 +854,7 @@ def _build_torn_brush_overlay(text, seed=1, start_size=58, max_width=860):
     return canvas, sparks
 
 
-def _build_outlined_text_overlay(text, start_size=64, max_width=880, fill_rgb=(255, 255, 255)):
+def _build_outlined_text_overlay(text, start_size=66, max_width=880, fill_rgb=(255, 255, 255)):
     lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=38)
     if not lines:
         return None
@@ -1045,7 +922,7 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
             max_h = max(max_h, wh)
         total_w += gap * max(0, len(ch_words) - 1)
 
-        pad_x, pad_y = 26, 13
+        pad_x, pad_y = 26, 14
         cw, ch_h = total_w + pad_x * 2, max_h + pad_y * 2
 
         for active_i in range(len(ch_words)):
@@ -1064,36 +941,34 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
     return sprites
 
 
-def _build_round_pill(round_idx, total_rounds, side="left"):
-    accent = (56, 189, 248) if side == "right" else (250, 204, 21)
-    txt = f"ROUND {round_idx} / {total_rounds}"
-    font = get_font(26)
-    tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
-    bb = tmp.textbbox((0, 0), txt, font=font)
-    tw, th = bb[2] - bb[0], bb[3] - bb[1]
-    px, py = 22, 8
-    pw, ph = tw + px * 2, th + py * 2
-    canvas = Image.new("RGBA", (pw + 6, ph + 6), (0, 0, 0, 0))
-    d = ImageDraw.Draw(canvas)
-    d.rounded_rectangle([3, 3, 3 + pw, 3 + ph], radius=ph // 2, fill=(10, 16, 30, 232), outline=(*accent, 225), width=2)
-    d.text((3 + px - bb[0], 3 + py - bb[1]), txt, font=font, fill=(255, 255, 255, 255))
-    return canvas
+def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left", map_style="dark_vector", show_pill=True):
+    # Subtle top gradient scrim so the progress bar NEVER slices raw map text awkwardly
+    img.alpha_composite(_TOP_SCRIM, (0, 0))
 
-
-def _draw_round_hud_fast(img_rgb, round_pill, overall_progress, side="left", show_pill=True):
-    img_rgb.paste(_TOP_SCRIM, (0, 0), _TOP_SCRIM)
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
-    d = ImageDraw.Draw(img_rgb)
+    d = ImageDraw.Draw(img)
 
     bar_x0, bar_x1, bar_y = 90, W - 90, 96
     bar_h = 8
-    d.rounded_rectangle([bar_x0, bar_y, bar_x1, bar_y + bar_h], radius=4, fill=(90, 102, 122))
+    track_col = (255, 255, 255, 65)
+    d.rounded_rectangle([bar_x0, bar_y, bar_x1, bar_y + bar_h], radius=4, fill=track_col)
     fill_w = int((bar_x1 - bar_x0) * max(0.02, min(1.0, overall_progress)))
     if fill_w > 4:
-        d.rounded_rectangle([bar_x0, bar_y, bar_x0 + fill_w, bar_y + bar_h], radius=4, fill=accent)
+        d.rounded_rectangle([bar_x0, bar_y, bar_x0 + fill_w, bar_y + bar_h], radius=4, fill=(*accent, 245))
 
-    if show_pill and round_pill is not None:
-        img_rgb.paste(round_pill, ((W - round_pill.width) // 2, 115), round_pill)
+    if not show_pill:
+        return
+
+    txt = f"ROUND {round_idx} / {total_rounds}"
+    font = get_font(26)
+    bb = d.textbbox((0, 0), txt, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    px, py = 22, 8
+    pw, ph = tw + px * 2, th + py * 2
+    x0 = (W - pw) // 2
+    y0 = 118
+    d.rounded_rectangle([x0, y0, x0 + pw, y0 + ph], radius=ph // 2, fill=(10, 16, 30, 232), outline=(*accent, 225), width=2)
+    d.text((x0 + px - bb[0], y0 + py - bb[1]), txt, font=font, fill=(255, 255, 255, 255))
 
 
 def _place_short_code(label):
@@ -1176,9 +1051,9 @@ def _prepare_beat_overlays(beat, idx, place_label):
     beat["_outline_main"] = None
 
     if style == "outline":
-        beat["_outline_main"] = _build_outlined_text_overlay(title, start_size=64, max_width=880)
+        beat["_outline_main"] = _build_outlined_text_overlay(title, start_size=66, max_width=880)
     else:
-        beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=58, max_width=860)
+        beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=60, max_width=860)
 
     raw_cap = str(beat.get("caption_rom") or "").strip()
     if not raw_cap:
@@ -1187,13 +1062,14 @@ def _prepare_beat_overlays(beat, idx, place_label):
 
 
 # ---------------------------------------------------------------------------
-# Fast RGB-Direct Whip-Zoom Camera + Pre-Blurred Intro/Outro
+# Zero-Ghosting Whip-Zoom Fly-Over Camera + Blurred Intro & Outro Renderers
 # ---------------------------------------------------------------------------
 
 def _get_fly_timing(side, prev_side):
+    """Snappy 0.62s geographic glide when switching sides, 0.48s on Beat 1."""
     if prev_side is not None and prev_side != side:
-        return 0.54
-    return 0.44
+        return 0.62
+    return 0.48
 
 
 def _crop_master_camera(master, cx, cy, crop_w, crop_h):
@@ -1207,7 +1083,7 @@ def _crop_master_camera(master, cx, cy, crop_w, crop_h):
 
 def _render_hi_res_hold(hi_canvas, side, hold_p, snap_zoom=1.0):
     hw, hh = hi_canvas.size
-    scale = (1.0 - 0.075 * hold_p) * snap_zoom
+    scale = (1.0 - 0.08 * hold_p) * snap_zoom
     cw = max(W, min(hw, int(hw * scale)))
     ch = max(H, min(hh, int(hh * scale)))
     pan_dir = -1 if side == "left" else 1
@@ -1217,21 +1093,27 @@ def _render_hi_res_hold(hi_canvas, side, hold_p, snap_zoom=1.0):
     return hi_canvas.crop((left, top, left + cw, top + ch)).resize((W, H), Image.Resampling.BILINEAR)
 
 
-def _build_preblurred_wide_bg(rig, bg_cache, map_style="dark_vector"):
+def _render_wide_bg_blurred(rig, bg_cache, p):
+    """Clean softly-blurred wide map for Intro & Outro so foreground titles never clash with map pills."""
     if rig and rig.get("ok") and rig.get("master") is not None:
         master = rig["master"]
         wc = rig["cams"]["wide"]
-        base = _crop_master_camera(master, wc["cx"], wc["cy"], wc["w"] * 1.04, wc["h"] * 1.04)
+        scale = 1.06 - 0.08 * ease_in_out(p)
+        frame = _crop_master_camera(master, wc["cx"], wc["cy"], wc["w"] * scale, wc["h"] * scale)
     else:
         base_map = bg_cache.get("left") or Image.new("RGB", (W, H), (11, 18, 32))
-        base = base_map.resize((W, H), Image.Resampling.BILINEAR)
-    blurred = base.filter(ImageFilter.GaussianBlur(radius=10))
-    tint_col = (15, 23, 42) if map_style == "clean_editorial" else (5, 10, 22)
-    tint_alpha = 0.52 if map_style == "clean_editorial" else 0.58
-    return Image.blend(blurred, Image.new("RGB", (W, H), tint_col), tint_alpha)
+        frame = base_map.resize((W, H), Image.Resampling.BILINEAR)
+    return frame.filter(ImageFilter.GaussianBlur(radius=10))
 
 
 def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration):
+    """
+    ZERO-GHOSTING Whip-Zoom Fly-Over:
+      - Phase 1 (0 -> fly_dur): Glides smoothly across master map (showing full states & ~KM arc),
+        ramping quick motion-blur ONLY in the final 0.08s as it dives into destination.
+      - Phase 2 (fly_dur -> duration): Clean snap directly onto razor-sharp hi_res canvas with
+        a crisp 0.14s settle-zoom — NEVER alpha-blends two mismatched map scales!
+    """
     hi_map = (rig.get("hi_res") or {}).get(side) if rig else None
 
     if rig and rig.get("ok") and rig.get("master") is not None:
@@ -1241,8 +1123,8 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
         wide_cam = cams["wide"]
         src_cam = cams[prev_side] if (prev_side in cams) else wide_cam
 
-        dst_cy = dst_cam["cy"] - dst_cam["h"] * 0.05
-        src_cy = src_cam["cy"] - src_cam["h"] * 0.05 if (prev_side in cams) else wide_cam["cy"]
+        dst_cy = dst_cam["cy"] - dst_cam["h"] * 0.06
+        src_cy = src_cam["cy"] - src_cam["h"] * 0.06 if (prev_side in cams) else wide_cam["cy"]
 
         fly_dur = _get_fly_timing(side, prev_side)
 
@@ -1255,16 +1137,20 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
             base_h = src_cam["h"] + (dst_cam["h"] - src_cam["h"]) * p
             w_zoom = base_w + (wide_cam["w"] - base_w) * (arc * 0.90)
             h_zoom = base_h + (wide_cam["h"] - base_h) * (arc * 0.90)
+            # Final 0.08s whip-dive zoom punch into destination (no double-exposure blend!)
             rem = fly_dur - t_local
             if rem < 0.08 and hi_map is not None:
                 dive = 1.0 - (rem / 0.08)
                 w_zoom *= (1.0 - 0.16 * dive)
                 h_zoom *= (1.0 - 0.16 * dive)
+                frame = _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
+                return frame.filter(ImageFilter.GaussianBlur(radius=3.5 * dive))
             return _crop_master_camera(master, cx, cy, w_zoom, h_zoom)
 
         t_land = t_local - fly_dur
         hold_p = ease_in_out(t_land / max(0.2, duration - fly_dur))
         if hi_map is not None:
+            # Crisp 0.14s punch-settle into hi_res
             snap = 1.0 + 0.04 * (1.0 - ease_out_cubic(min(1.0, t_land / 0.14)))
             return _render_hi_res_hold(hi_map, side, hold_p, snap_zoom=snap)
 
@@ -1278,33 +1164,35 @@ def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration
     return _render_hi_res_hold(base_map, side, p)
 
 
-def _paste_wipe_left_to_right(dst_rgb, overlay, x, y, progress):
+def _paste_wipe_left_to_right(dst, overlay, x, y, progress):
     if overlay is None or progress <= 0.0:
         return
     if progress >= 0.99:
-        dst_rgb.paste(overlay, (x, y), overlay)
+        dst.paste(overlay, (x, y), overlay)
         return
     cut_w = max(1, int(overlay.width * ease_out_cubic(progress)))
     cropped = overlay.crop((0, 0, cut_w, overlay.height))
-    dst_rgb.paste(cropped, (x, y), cropped)
+    dst.paste(cropped, (x, y), cropped)
 
 
-def _paste_pop_scale(dst_rgb, overlay, cx, cy, progress, y_offset=0):
+def _paste_pop_scale(dst, overlay, cx, cy, progress):
     if overlay is None or progress <= 0.0:
         return
     if progress >= 0.99:
-        dst_rgb.paste(overlay, (cx - overlay.width // 2, cy - overlay.height // 2 + int(y_offset)), overlay)
+        dst.paste(overlay, (cx - overlay.width // 2, cy - overlay.height // 2), overlay)
         return
     sc = 0.76 + 0.24 * ease_out_back(progress)
     nw = max(1, int(overlay.width * sc))
     nh = max(1, int(overlay.height * sc))
     scaled = overlay.resize((nw, nh), Image.Resampling.BILINEAR)
     y_slide = int((1.0 - ease_out_cubic(progress)) * 26)
-    dst_rgb.paste(scaled, (cx - nw // 2, cy - nh // 2 + y_slide + int(y_offset)), scaled)
+    dst.paste(scaled, (cx - nw // 2, cy - nh // 2 + y_slide), scaled)
 
 
-def _render_intro_frame(wide_bg_blurred, intro_assets, t_local, duration):
-    bg = wide_bg_blurred.copy()
+def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration, map_style="dark_vector"):
+    bg = _render_wide_bg_blurred(rig, bg_cache, t_local / max(0.1, duration)).convert("RGBA")
+    bg.alpha_composite(_HEAVY_DIM_LIGHT if map_style == "clean_editorial" else _HEAVY_DIM_DARK)
+
     left_badge = intro_assets["left_badge"]
     right_badge = intro_assets["right_badge"]
     vs_emblem = intro_assets["vs_emblem"]
@@ -1324,11 +1212,13 @@ def _render_intro_frame(wide_bg_blurred, intro_assets, t_local, duration):
     if t_local >= 0.34 and sub_ov is not None:
         _paste_pop_scale(bg, sub_ov, W // 2, 1170, min(1.0, (t_local - 0.34) / 0.24))
 
-    return bg
+    return bg.convert("RGB")
 
 
-def _render_outro_frame(wide_bg_blurred, outro_assets, t_local, duration):
-    bg = wide_bg_blurred.copy()
+def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration, map_style="dark_vector"):
+    bg = _render_wide_bg_blurred(rig, bg_cache, 1.0 - t_local / max(0.1, duration)).convert("RGBA")
+    bg.alpha_composite(_HEAVY_DIM_LIGHT if map_style == "clean_editorial" else _HEAVY_DIM_DARK)
+
     left_badge = outro_assets["left_badge"]
     right_badge = outro_assets["right_badge"]
     vs_emblem = outro_assets["vs_emblem"]
@@ -1345,25 +1235,32 @@ def _render_outro_frame(wide_bg_blurred, outro_assets, t_local, duration):
     if t_local >= 0.28 and cta_pill is not None:
         _paste_pop_scale(bg, cta_pill, W // 2, 1210, min(1.0, (t_local - 0.28) / 0.24))
 
-    return bg
+    return bg.convert("RGB")
 
 
-def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_beats, round_pill, vo_start_s, vo_dur_s, prev_side=None):
+def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_beats, prev_side=None, map_style="dark_vector"):
     side = beat.get("side", "left")
     fly_dur = _get_fly_timing(side, prev_side)
     pop_t = fly_dur
 
-    img = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
+    cam_frame = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
+    img = cam_frame.convert("RGBA")
 
+    if t_local >= pop_t:
+        img.alpha_composite(_DIM_LAYER_LIGHT if map_style == "clean_editorial" else _DIM_LAYER_DARK)
+
+    total_rounds = max(1, (total_beats + 1) // 2)
+    cur_round = min(total_rounds, (beat_idx // 2) + 1)
     overall_p = (beat_idx + (t_local / max(0.1, duration))) / float(max(1, total_beats))
-    _draw_round_hud_fast(img, round_pill, overall_p, side=side, show_pill=(t_local >= pop_t))
+    _draw_round_hud(
+        img, cur_round, total_rounds, overall_p,
+        side=side, map_style=map_style, show_pill=(t_local >= pop_t),
+    )
 
     asset = beat.get("_asset")
     if asset is not None and t_local >= pop_t:
-        t_after = t_local - pop_t
-        ep = min(1.0, t_after / 0.22)
-        bob_y = math.sin(t_after * 3.8) * 6.0 if ep >= 0.99 else 0.0
-        _paste_pop_scale(img, asset, W // 2, 468, ep, y_offset=bob_y)
+        ep = min(1.0, (t_local - pop_t) / 0.22)
+        _paste_pop_scale(img, asset, W // 2, 485, ep)
 
     kicker_pill = beat.get("_kicker_pill")
     brush_main = beat.get("_brush_main")
@@ -1372,11 +1269,11 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
 
     if kicker_pill is not None and t_local >= pop_t + 0.04:
         kp = min(1.0, (t_local - (pop_t + 0.04)) / 0.16)
-        _paste_pop_scale(img, kicker_pill, W // 2, 1275, kp)
+        _paste_pop_scale(img, kicker_pill, W // 2, 1365, kp)
 
     if t_local >= pop_t + 0.08:
         tp_txt = min(1.0, (t_local - (pop_t + 0.08)) / 0.20)
-        anchor_y = 1370
+        anchor_y = 1465
         if brush_main is not None:
             bx = (W - brush_main.width) // 2
             by = anchor_y - brush_main.height // 2
@@ -1387,17 +1284,17 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_be
         elif outline_main is not None:
             _paste_pop_scale(img, outline_main, W // 2, anchor_y, tp_txt)
 
-    # Exact 1:1 Voice-to-Caption sync: starts at vo_start_s and finishes exactly at vo_start_s + vo_dur_s!
+    # Captions ONLY appear after landing (t_local >= pop_t) so they NEVER collide with fly-over map/KM badge!
     cap_sprites = beat.get("_caption_sprites") or []
-    if cap_sprites and t_local >= vo_start_s:
-        cap_p = max(0.0, min(0.999, (t_local - vo_start_s) / max(0.25, vo_dur_s)))
+    if cap_sprites and t_local >= pop_t:
+        cap_p = max(0.0, min(0.999, (t_local - pop_t) / max(0.25, duration - pop_t - 0.08)))
         sp_idx = int(cap_p * len(cap_sprites))
         cap_img = cap_sprites[sp_idx]
         cx = (W - cap_img.width) // 2
-        cy = 1505 - cap_img.height // 2
+        cy = 1615 - cap_img.height // 2
         img.paste(cap_img, (cx, cy), cap_img)
 
-    return img
+    return img.convert("RGB")
 
 
 def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, vo_delay_ms=0, whoosh_path=None, whoosh_vol=0.28, pop_path=None, pop_delay_ms=560):
@@ -1426,7 +1323,7 @@ def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, vo_dela
     if whoosh_path and os.path.exists(whoosh_path):
         cmd += ["-i", whoosh_path]
         filter_parts.append(
-            f"[{in_idx}:a]atrim=0:0.50,afade=t=out:st=0.24:d=0.26,volume={whoosh_vol:.2f},"
+            f"[{in_idx}:a]atrim=0:0.55,afade=t=out:st=0.28:d=0.27,volume={whoosh_vol:.2f},"
             f"aresample=44100,aformat=channel_layouts=stereo[whoosh]"
         )
         mix_labels.append("[whoosh]")
@@ -1452,7 +1349,7 @@ def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, vo_dela
     cmd += [
         "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest",
         "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
-        "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "22", seg_mp4,
+        "-pix_fmt", "yuv420p", "-preset", "veryfast", seg_mp4,
     ]
 
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
@@ -1472,14 +1369,12 @@ def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, vo_dela
 
 
 def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_style=None):
-    t0_all = time.time()
-    job_dir = os.path.dirname(os.path.abspath(script_json_path))
     with open(script_json_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
     side_labels = _parse_side_labels(data)
     map_style = resolve_map_style(script_json_path, data, cli_style=cli_style)
-    print(f"[Versus Studio v9.2 Audio-Lock] Style='{map_style}' · {side_labels[0]} vs {side_labels[1]}...")
+    print(f"[Versus Studio v8] Style='{map_style}' · Building zero-ghosting map rig for {side_labels[0]} vs {side_labels[1]}...")
 
     rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H, map_style=map_style)
     bg_cache = {}
@@ -1503,19 +1398,42 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
     left_badge = _make_flag_badge(flags.get("left"), side_labels[0], side="left")
     right_badge = _make_flag_badge(flags.get("right"), side_labels[1], side="right")
     vs_emblem = _build_vs_emblem()
-    wide_bg_blurred = _build_preblurred_wide_bg(rig, bg_cache, map_style=map_style)
 
     temp_dir = tempfile.mkdtemp(prefix="versus_")
     segment_files = []
 
-    custom_hook_vo = str(data.get("intro_hook") or "").strip()
-    if not custom_hook_vo:
-        custom_hook_vo = f"{side_labels[0]} वर्सेस {side_labels[1]} — कौन जीतेगा?"
-    custom_hook_tag = str(data.get("intro_hook_en") or "").strip() or "KAUN JEETEGA?"
+    # --- 1. VIRAL 1.45s INTRO HOOK (Clean Blurred Map BG) ---
+    intro_dur = 1.45
+    intro_assets = {
+        "left_badge": left_badge,
+        "right_badge": right_badge,
+        "vs_emblem": vs_emblem,
+        "title_ov": _build_outlined_text_overlay(f"{side_labels[0]} vs {side_labels[1]}", start_size=68, max_width=920),
+        "sub_ov": _build_torn_brush_overlay("KAUN JEETEGA?", seed=7, start_size=50, max_width=760)[0],
+    }
+    intro_mp4 = os.path.join(temp_dir, "seg_intro.mp4")
+    intro_frames = max(1, int(intro_dur * FPS))
+    _encode_segment(
+        (_render_intro_frame(rig, bg_cache, intro_assets, i / FPS, intro_dur, map_style=map_style) for i in range(intro_frames)),
+        intro_frames,
+        intro_mp4,
+        audio_path=None,
+        whoosh_path=WHOOSH_SFX if has_whoosh else None,
+        whoosh_vol=0.45,
+        pop_path=pop_sfx,
+        pop_delay_ms=160,
+    )
+    segment_files.append(intro_mp4)
+    dist_info = f" (~{int(round(rig['distance_km'])):,} km)" if rig.get("distance_km") else ""
+    print(f"  - Intro Hook: '{side_labels[0]} vs {side_labels[1]}'{dist_info} ({intro_dur:.1f}s)")
 
-    # --- 1. PARALLEL IMAGE FETCHING (fast) ---
-    def _prep_beat_image(args_pair):
-        idx, b = args_pair
+    # --- 2. PING-PONG COMPARISON BEATS ---
+    prev_side = None
+    total_beats = len(beats)
+    bgm_label = "CUSTOM-BGM" if is_custom_bgm else "BUILT-IN-BGM"
+    print(f"[Versus Studio v8] Rendering {total_beats} beats ({map_style} + Whip-Zoom + Synced VO/Captions + {bgm_label})...")
+
+    for idx, b in enumerate(beats):
         side = b.get("side", "left")
         place_label = side_labels[0] if side == "left" else side_labels[1]
         title = str(b.get("title") or "").strip()
@@ -1523,104 +1441,30 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         img_path = b.get("image")
         query = b.get("image_query") or f"{title} {place_label}".strip()
         if not img_path or not os.path.exists(img_path):
-            auto_img = os.path.join(WORK_DIR, f"elem9_{abs(hash(query)) % 999999}.png")
+            auto_img = os.path.join(WORK_DIR, f"elem8_{abs(hash(query)) % 999999}.png")
             img_path = auto_fetch_image(query, auto_img, fallback_query=title, strip_places=side_labels)
         asset_img, is_cutout = load_premium_element(img_path, side=side, query=query)
-        return idx, asset_img, is_cutout
-
-    with ThreadPoolExecutor(max_workers=4) as ex:
-        img_futs = [ex.submit(_prep_beat_image, (i, b)) for i, b in enumerate(beats)]
-        for f in img_futs:
-            idx, asset_img, is_cutout = f.result()
-            beats[idx]["_asset"] = asset_img
-            beats[idx]["_is_cutout"] = is_cutout
-
-    # --- 2. SEQUENTIAL BULLETPROOF VOICE PREP (reuses AutoJs6 job voices -> ZERO Edge-TTS 429 MUTE!) ---
-    intro_vo_path = os.path.join(temp_dir, "vo_intro.mp3")
-    outro_vo_path = os.path.join(temp_dir, "vo_outro.mp3")
-    intro_audio = auto_generate_tts(custom_hook_vo, intro_vo_path)
-
-    total_beats = len(beats)
-    reused_count = 0
-    for idx, b in enumerate(beats):
-        vo_out = os.path.join(temp_dir, f"vo_{idx}.mp3")
-        existing = _find_existing_job_voice(job_dir, idx, total_beats)
-        if existing:
-            audio_path = _trim_silence_and_pace(existing, vo_out, tempo=1.12)
-            reused_count += 1
-        else:
-            audio_path = auto_generate_tts(b.get("vo", ""), vo_out)
-        b["_audio_path"] = audio_path
-
-    outro_audio = auto_generate_tts("आप किसको चुनेंगे? कमेंट में बताओ!", outro_vo_path)
-    print(f"  [Prefetch] Media + Voices ready in {time.time() - t0_all:.1f}s (reused {reused_count}/{total_beats} job voices)")
-
-    # --- 3. VIRAL SPOKEN-HOOK INTRO (NEVER chops intro VO!) ---
-    intro_vo_dur = get_audio_duration(intro_audio, 1.45, min_dur=0.8) if intro_audio else 1.45
-    intro_dur = max(1.50, intro_vo_dur + 0.22)
-    intro_assets = {
-        "left_badge": left_badge,
-        "right_badge": right_badge,
-        "vs_emblem": vs_emblem,
-        "title_ov": _build_outlined_text_overlay(f"{side_labels[0]} vs {side_labels[1]}", start_size=68, max_width=920),
-        "sub_ov": _build_torn_brush_overlay(custom_hook_tag, seed=7, start_size=50, max_width=780)[0],
-    }
-    intro_mp4 = os.path.join(temp_dir, "seg_intro.mp4")
-    intro_frames = max(1, int(intro_dur * FPS))
-    _encode_segment(
-        (_render_intro_frame(wide_bg_blurred, intro_assets, i / FPS, intro_dur) for i in range(intro_frames)),
-        intro_frames,
-        intro_mp4,
-        audio_path=intro_audio,
-        vo_delay_ms=60,
-        whoosh_path=WHOOSH_SFX if has_whoosh else None,
-        whoosh_vol=0.38,
-        pop_path=pop_sfx,
-        pop_delay_ms=160,
-    )
-    segment_files.append(intro_mp4)
-    print(f"  - Intro Hook ({'VO' if intro_audio else 'MUTE'}): '{custom_hook_tag}' ({intro_dur:.2f}s)")
-
-    # --- 4. PING-PONG COMPARISON BEATS (1:1 Locked Voice + Caption Sync!) ---
-    prev_side = None
-    total_rounds = max(1, (total_beats + 1) // 2)
-    round_pill_cache = {}
-
-    for idx, b in enumerate(beats):
-        side = b.get("side", "left")
-        place_label = side_labels[0] if side == "left" else side_labels[1]
-        title = str(b.get("title") or "").strip()
+        b["_asset"] = asset_img
         _prepare_beat_overlays(b, idx, place_label)
 
-        cur_round = min(total_rounds, (idx // 2) + 1)
-        rp_key = (cur_round, side)
-        if rp_key not in round_pill_cache:
-            round_pill_cache[rp_key] = _build_round_pill(cur_round, total_rounds, side=side)
-        round_pill = round_pill_cache[rp_key]
-
-        audio_path = b.get("_audio_path")
-        vo_dur = get_audio_duration(audio_path, float(b.get("duration", 2.2)), min_dur=1.20)
+        vo_text = b.get("vo", "")
+        vo_audio = os.path.join(temp_dir, f"vo_{idx}.mp3")
+        audio_path = auto_generate_tts(vo_text, vo_audio)
+        vo_dur = get_audio_duration(audio_path, float(b.get("duration", 2.4)))
 
         fly_dur = _get_fly_timing(side, prev_side)
-        # Lock voice start & caption start to EXACT landing moment (pop_t = fly_dur)
-        vo_start_s = fly_dur
-        vo_delay_ms = int(vo_start_s * 1000) if (audio_path and os.path.exists(audio_path)) else 0
-        dur = max(fly_dur + 1.40, vo_start_s + vo_dur + 0.14)
+        # Delay VO slightly (0.35s) so narration lands cleanly right as camera arrives (zero early mismatch)
+        vo_delay_ms = int(min(360, fly_dur * 580)) if (audio_path and os.path.exists(audio_path)) else 0
+        dur = max(fly_dur + 1.45, vo_dur + (vo_delay_ms / 1000.0))
 
         seg_mp4 = os.path.join(temp_dir, f"seg_{idx}.mp4")
         use_whoosh = has_whoosh and (idx == 0 or side != prev_side)
-        use_pop = bool(b.get("_asset") is not None and pop_sfx and os.path.exists(pop_sfx))
+        use_pop = bool(b["_asset"] is not None and pop_sfx and os.path.exists(pop_sfx))
         pop_delay_ms = int(fly_dur * 1000)
         frames = max(1, int(dur * FPS))
 
         _encode_segment(
-            (
-                render_beat_frame(
-                    b, rig, bg_cache, i / FPS, dur, idx, total_beats,
-                    round_pill, vo_start_s=vo_start_s, vo_dur_s=vo_dur, prev_side=prev_side,
-                )
-                for i in range(frames)
-            ),
+            (render_beat_frame(b, rig, bg_cache, i / FPS, dur, idx, total_beats, prev_side=prev_side, map_style=map_style) for i in range(frames)),
             frames,
             seg_mp4,
             audio_path=audio_path,
@@ -1633,13 +1477,15 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
 
         prev_side = side
         segment_files.append(seg_mp4)
-        vis_tag = "CUTOUT" if (b.get("_asset") is not None and b.get("_is_cutout")) else ("CARD" if b.get("_asset") is not None else "NO-IMG")
-        has_aud = "VO" if (audio_path and os.path.exists(audio_path)) else "MUTE"
-        print(f"  - Beat {idx + 1}/{total_beats} [{side}] '{title}' ({vis_tag}, {has_aud}, vo={vo_dur:.2f}s, seg={dur:.2f}s)")
+        vis_tag = "CUTOUT" if (b["_asset"] is not None and is_cutout) else ("CARD" if b["_asset"] is not None else "NO-IMG")
+        sfx_tag = "+SFX" if (use_whoosh or use_pop) else ""
+        has_aud = ("VO" + sfx_tag) if (audio_path and os.path.exists(audio_path)) else "MUTE"
+        print(f"  - Beat {idx + 1}/{total_beats} [{side}] '{title}' ({vis_tag}, {has_aud}, {dur:.1f}s)")
 
-    # --- 5. CRISP OUTRO CTA (NEVER chops outro VO mid-word!) ---
-    outro_vo_dur = get_audio_duration(outro_audio, 2.0, min_dur=1.2) if outro_audio else 2.0
-    outro_dur = max(2.10, outro_vo_dur + 0.30)
+    # --- 3. CRISP 2.3s OUTRO CTA (Clean Blurred Map BG, Zero 2s Freeze!) ---
+    outro_vo_path = os.path.join(temp_dir, "vo_outro.mp3")
+    outro_audio = auto_generate_tts("आप किसको चुनेंगे? कमेंट में बताओ!", outro_vo_path)
+    outro_dur = min(2.6, max(2.0, get_audio_duration(outro_audio, 2.2) + 0.15))
     outro_assets = {
         "left_badge": left_badge,
         "right_badge": right_badge,
@@ -1650,18 +1496,17 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
     outro_mp4 = os.path.join(temp_dir, "seg_outro.mp4")
     outro_frames = max(1, int(outro_dur * FPS))
     _encode_segment(
-        (_render_outro_frame(wide_bg_blurred, outro_assets, i / FPS, outro_dur) for i in range(outro_frames)),
+        (_render_outro_frame(rig, bg_cache, outro_assets, i / FPS, outro_dur, map_style=map_style) for i in range(outro_frames)),
         outro_frames,
         outro_mp4,
         audio_path=outro_audio,
-        vo_delay_ms=80,
         whoosh_path=WHOOSH_SFX if has_whoosh else None,
         whoosh_vol=0.32,
         pop_path=pop_sfx,
-        pop_delay_ms=200,
+        pop_delay_ms=220,
     )
     segment_files.append(outro_mp4)
-    print(f"  - Outro CTA ({'VO' if outro_audio else 'MUTE'}): {outro_dur:.2f}s")
+    print(f"  - Outro CTA: 'WHO WINS? COMMENT YOUR PICK!' ({outro_dur:.1f}s)")
 
     out_dir = os.path.dirname(os.path.abspath(output_mp4))
     if out_dir:
@@ -1684,7 +1529,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
                 [
                     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", concat_list,
                     "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
-                    "-pix_fmt", "yuv420p", "-preset", "ultrafast", "-crf", "22",
+                    "-pix_fmt", "yuv420p", "-preset", "veryfast",
                     "-c:a", "aac", "-ar", "44100", "-ac", "2", merged_raw,
                 ],
                 check=True,
@@ -1693,7 +1538,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
             )
 
         total_dur = get_media_duration(merged_raw, 30.0)
-        fade_st = max(0.2, total_dur - 0.65)
+        fade_st = max(0.2, total_dur - 0.85)
         bgm_vol = 0.12 if is_custom_bgm else 0.14
         tmp_out = output_mp4 + ".tmp.mp4"
 
@@ -1707,7 +1552,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
                     f"[0:a]aresample=44100,aformat=channel_layouts=stereo[main];"
                     f"[1:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.2f}[bgm];"
                     f"[main][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
-                    f"afade=t=out:st={fade_st:.2f}:d=0.60[aout]",
+                    f"afade=t=out:st={fade_st:.2f}:d=0.80[aout]",
                     "-map", "0:v", "-map", "[aout]",
                     "-c:v", "copy",
                     "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
@@ -1725,7 +1570,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_st
         os.replace(tmp_out, output_mp4)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
-    print(f"Rendered Versus Studio v9.2 Audio-Lock ({map_style}) in {time.time() - t0_all:.1f}s -> {output_mp4}")
+    print(f"Rendered Versus Studio v8 ({map_style}) video: {output_mp4}")
 
 
 if __name__ == "__main__":

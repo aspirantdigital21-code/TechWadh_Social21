@@ -13,7 +13,7 @@ MODEL_DIR = os.path.join(BASE_DIR, "_versus_cache", "models")
 os.makedirs(CACHE_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/9.1 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/8.0 (contact: local-render)"}
 _LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
 _BICUBIC = getattr(getattr(Image, "Resampling", Image), "BICUBIC")
 _U2NETP_SESSION = None
@@ -26,7 +26,7 @@ LANDMARK_KEYWORDS = (
     "gateway of india", "red fort", "qutub minar", "burj khalifa", "manali", "spiti",
     "baga", "palolem", "snow", "hill", "hills", "himalaya", "nightlife", "club",
     "eiffel", "shibuya", "tokyo tower", "n seoul tower", "darwaza", "mahal", "trek", "trekking",
-    "market", "bazaar", "festival", "dance", "bhangra", "garba", "ghoomar", "lavani", "baraat",
+    "market", "bazaar", "festival", "dance", "bhangra", "garba", "ghoomar", "lavani",
 )
 
 WIDE_OBJECT_KEYWORDS = (
@@ -53,7 +53,7 @@ PERSON_QUERY_KEYWORDS = (
     "founder", "ceo", "king", "queen", "hero", "player", "star", "bollywood",
     "khan", "kohli", "dhoni", "modi", "sachin", "amitabh", "shah rukh",
     "woman", "girl", "dancer", "chori", "porgi", "saree", "ghagra", "bhangra",
-    "garba", "ghoomar", "lavani", "baraat", "wedding",
+    "garba", "ghoomar", "lavani",
 )
 
 BIO_REJECT_WORDS = (
@@ -67,11 +67,6 @@ BUILDING_REJECT_WORDS = (
     "headquarters", "hq", "office", "building", "campus", "facade", "corporate",
     "exterior", "factory", "plant", "warehouse", "storefront", "shop_front",
     "noida", "gurgaon", "tower_building", "complex", "head_office",
-)
-
-CELEBRATION_REJECT_WORDS = (
-    "mall", "shopping_center", "billboard", "signboard", "hoarding", "storefront",
-    "plaza", "office", "corporate", "facade", "skyscraper", "commercial_building",
 )
 
 BAD_IMG_WORDS = (
@@ -145,21 +140,12 @@ def is_rejected_corporate_building(title, url_or_name, description, query):
 
 
 def is_mismatched_market_photo(title, url_or_name, query):
+    """Prevent market/bazaar queries from returning empty daytime bridges/riverfronts."""
     q = str(query or "").lower()
     if not any(w in q for w in ("market", "bazaar", "shopping")):
         return False
     blob = f"{title or ''} {url_or_name or ''}".lower()
     return any(b in blob for b in ("riverfront", "bridge", "dam", "highway", "flyover", "canal"))
-
-
-def is_mismatched_celebration_photo(title, url_or_name, query):
-    q = str(query or "").lower()
-    if not any(w in q for w in ("wedding", "dj", "celebration", "festival", "baraat", "dance", "party", "swag")):
-        return False
-    if any(w in q for w in ("mall", "skyline", "tower", "skyscraper")):
-        return False
-    blob = f"{title or ''} {url_or_name or ''}".lower()
-    return any(b in blob for b in CELEBRATION_REJECT_WORDS)
 
 
 def strip_to_object_nouns(query, strip_places=None):
@@ -258,11 +244,11 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
             enc = urllib.parse.quote(f"{clean_q} filetype:bitmap")
             url = (
                 "https://commons.wikimedia.org/w/api.php?action=query&format=json"
-                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=8"
+                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=10"
                 "&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=720"
             )
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with urllib.request.urlopen(req, timeout=8) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             pages = (data.get("query") or {}).get("pages") or {}
             sorted_pages = sorted(pages.values(), key=lambda p: p.get("index", 99))
@@ -273,8 +259,6 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
                 if is_rejected_corporate_building(title, title, "", query):
                     continue
                 if is_mismatched_market_photo(title, title, query):
-                    continue
-                if is_mismatched_celebration_photo(title, title, query):
                     continue
                 infos = p.get("imageinfo") or []
                 if not infos:
@@ -288,10 +272,8 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
                     continue
                 if is_rejected_corporate_building(title, img_url, "", query):
                     continue
-                if is_mismatched_celebration_photo(title, img_url, query):
-                    continue
                 ireq = urllib.request.Request(img_url, headers=HEADERS)
-                with urllib.request.urlopen(ireq, timeout=7) as ir:
+                with urllib.request.urlopen(ireq, timeout=9) as ir:
                     raw = ir.read()
                 if len(raw) < 2500:
                     continue
@@ -329,11 +311,11 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
             enc = urllib.parse.quote(clean_q)
             url = (
                 "https://commons.wikimedia.org/w/api.php?action=query&format=json"
-                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=8"
+                f"&generator=search&gsrnamespace=6&gsrsearch={enc}&gsrlimit=10"
                 "&prop=imageinfo&iiprop=url|mime|size&iiurlwidth=800"
             )
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=7) as resp:
+            with urllib.request.urlopen(req, timeout=9) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             pages = (data.get("query") or {}).get("pages") or {}
             scored = []
@@ -344,8 +326,6 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                 if is_rejected_corporate_building(title, title, "", clean_q):
                     continue
                 if is_mismatched_market_photo(title, title, clean_q):
-                    continue
-                if is_mismatched_celebration_photo(title, title, clean_q):
                     continue
                 infos = p.get("imageinfo") or []
                 if not infos:
@@ -366,17 +346,15 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                 scored.append((score, info, title))
 
             scored.sort(key=lambda x: x[0], reverse=True)
-            for _score, info, title in scored[:4]:
+            for _score, info, title in scored[:5]:
                 img_url = info.get("thumburl") or info.get("url")
                 if not img_url or is_bad_thumbnail(img_url):
                     continue
                 if is_rejected_corporate_building(title, img_url, "", clean_q):
                     continue
-                if is_mismatched_celebration_photo(title, img_url, clean_q):
-                    continue
                 try:
                     ireq = urllib.request.Request(img_url, headers=HEADERS)
-                    with urllib.request.urlopen(ireq, timeout=8) as ir:
+                    with urllib.request.urlopen(ireq, timeout=10) as ir:
                         raw = ir.read()
                     if len(raw) < 3500:
                         continue
@@ -411,7 +389,7 @@ def _get_u2netp_session():
         tmp_path = model_path + ".part"
         try:
             req = urllib.request.Request(url, headers=HEADERS)
-            with urllib.request.urlopen(req, timeout=20) as resp, open(tmp_path, "wb") as f:
+            with urllib.request.urlopen(req, timeout=25) as resp, open(tmp_path, "wb") as f:
                 f.write(resp.read())
             if os.path.getsize(tmp_path) > 1_000_000:
                 os.replace(tmp_path, model_path)
@@ -514,8 +492,7 @@ def remove_bg_local_grabcut(img):
 
 
 def remove_bg_via_hf_space(img_bytes):
-    # Opt-in ONLY (slow cloud HF Spaces previously added 60-100s of dead timeout per video!)
-    if os.environ.get("VERSUS_ENABLE_CLOUD_CUTOUT", "").strip() != "1":
+    if os.environ.get("VERSUS_DISABLE_CLOUD_CUTOUT", "").strip() == "1":
         return None
 
     spaces = [
@@ -545,7 +522,7 @@ def remove_bg_via_hf_space(img_bytes):
                         },
                         method="POST",
                     )
-                    with urllib.request.urlopen(req, timeout=5) as resp:
+                    with urllib.request.urlopen(req, timeout=6) as resp:
                         up = json.loads(resp.read().decode("utf-8"))
                     if isinstance(up, list) and up:
                         uploaded_path = up[0]
@@ -566,7 +543,7 @@ def remove_bg_via_hf_space(img_bytes):
                 headers={**HEADERS, "Content-Type": "application/json"},
                 method="POST",
             )
-            with urllib.request.urlopen(call_req, timeout=5) as resp:
+            with urllib.request.urlopen(call_req, timeout=6) as resp:
                 call_res = json.loads(resp.read().decode("utf-8"))
             event_id = call_res.get("event_id")
             if not event_id:
@@ -577,7 +554,7 @@ def remove_bg_via_hf_space(img_bytes):
                 headers=HEADERS,
             )
             out_url = None
-            with urllib.request.urlopen(sse_req, timeout=8) as resp:
+            with urllib.request.urlopen(sse_req, timeout=10) as resp:
                 raw_sse = resp.read().decode("utf-8", errors="ignore")
             for line in raw_sse.splitlines():
                 if not line.startswith("data:"):
@@ -604,7 +581,7 @@ def remove_bg_via_hf_space(img_bytes):
                 continue
 
             dl_req = urllib.request.Request(out_url, headers=HEADERS)
-            with urllib.request.urlopen(dl_req, timeout=6) as ir:
+            with urllib.request.urlopen(dl_req, timeout=8) as ir:
                 out_img = Image.open(io.BytesIO(ir.read())).convert("RGBA")
             if has_real_transparency(out_img):
                 return out_img
@@ -636,6 +613,7 @@ def remove_plain_bg_offline(img, thresh=44):
         for (r, g, b, _) in corners
         if abs(r - r0) < 38 and abs(g - g0) < 38 and abs(b - b0) < 38
     )
+    # Also accept bright studio backgrounds (white/cream/light-gray)
     bright_studio = sum(1 for (r, g, b, _) in corners if r > 185 and g > 185 and b > 185)
     if similar < 3 and bright_studio < 3:
         return rgba
@@ -678,7 +656,7 @@ def remove_bg_via_api(img_bytes):
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=15) as resp:
             return Image.open(io.BytesIO(resp.read())).convert("RGBA")
     except Exception:
         return None
@@ -689,7 +667,7 @@ def _apply_collage_tilt(rgba, side="left"):
     return rgba.rotate(angle, resample=_BICUBIC, expand=True)
 
 
-def make_sticker_cutout(img, side="left", max_size=(600, 420), outline_px=10, shadow_blur=14):
+def make_sticker_cutout(img, side="left", max_size=(620, 440), outline_px=10, shadow_blur=14):
     rgba = img.convert("RGBA")
     bbox = rgba.getbbox()
     if bbox:
@@ -721,17 +699,24 @@ def make_sticker_cutout(img, side="left", max_size=(600, 420), outline_px=10, sh
     return _apply_collage_tilt(out, side=side)
 
 
-def make_floating_sticker_card(img, side="left", query="", target_size=(520, 345)):
+def make_floating_sticker_card(img, side="left", query="", target_size=(540, 360)):
+    """
+    Aspect-safe floating sticker card:
+      - Wide objects (banknotes, trains, cars): contain within 580x340 (never crop edges)
+      - Tall objects (glasses of lassi/chaas, smartphones, portraits/attire): contain within
+        420x420 so glass rims / heads / full attire NEVER get brutally cropped!
+      - Standard landscape photos: clean 540x360 rounded editorial frame.
+    """
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     rgb = img.convert("RGB")
     aspect = rgb.width / float(max(1, rgb.height))
 
     if aspect >= 1.72 or is_wide_object_query(query):
-        photo = ImageOps.contain(rgb, (560, 330), _LANCZOS).convert("RGBA")
+        photo = ImageOps.contain(rgb, (580, 340), _LANCZOS).convert("RGBA")
         cw, ch = photo.size
         radius = 18
     elif aspect <= 0.85 or is_tall_object_query(query):
-        photo = ImageOps.contain(rgb, (430, 390), _LANCZOS).convert("RGBA")
+        photo = ImageOps.contain(rgb, (440, 410), _LANCZOS).convert("RGBA")
         cw, ch = photo.size
         radius = 24
     else:
@@ -775,7 +760,7 @@ def make_floating_sticker_card(img, side="left", query="", target_size=(520, 345
     return _apply_collage_tilt(canvas, side=side)
 
 
-def prepare_versus_subject(image_path, query="", side="left", max_size=(600, 420)):
+def prepare_versus_subject(image_path, query="", side="left", max_size=(620, 440)):
     if not image_path or not os.path.exists(image_path):
         return None, False
 
@@ -783,7 +768,7 @@ def prepare_versus_subject(image_path, query="", side="left", max_size=(600, 420
         mtime = int(os.path.getmtime(image_path))
     except Exception:
         mtime = 0
-    key_raw = f"v5|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
+    key_raw = f"v4|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
     key = hashlib.md5(key_raw.encode("utf-8")).hexdigest()
     cached_cut = os.path.join(CACHE_DIR, f"{key}_cut.png")
     cached_card = os.path.join(CACHE_DIR, f"{key}_card.png")
@@ -813,15 +798,14 @@ def prepare_versus_subject(image_path, query="", side="left", max_size=(600, 420
     else:
         cut_img = None
         raw_bytes = None
-        if os.environ.get("REMOVE_BG_API_KEY", "").strip() or os.environ.get("VERSUS_ENABLE_CLOUD_CUTOUT", "").strip() == "1":
-            try:
-                tmp_rgb = img.convert("RGB")
-                tmp_rgb.thumbnail((720, 720), _LANCZOS)
-                buf = io.BytesIO()
-                tmp_rgb.save(buf, format="PNG")
-                raw_bytes = buf.getvalue()
-            except Exception:
-                raw_bytes = None
+        try:
+            tmp_rgb = img.convert("RGB")
+            tmp_rgb.thumbnail((720, 720), _LANCZOS)
+            buf = io.BytesIO()
+            tmp_rgb.save(buf, format="PNG")
+            raw_bytes = buf.getvalue()
+        except Exception:
+            raw_bytes = None
 
         if raw_bytes and os.environ.get("REMOVE_BG_API_KEY", "").strip():
             cut_img = remove_bg_via_api(raw_bytes)
