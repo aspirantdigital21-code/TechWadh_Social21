@@ -13,7 +13,7 @@ MODEL_DIR = os.path.join(BASE_DIR, "_versus_cache", "models")
 os.makedirs(CACHE_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/8.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/9.0 (contact: local-render)"}
 _LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
 _BICUBIC = getattr(getattr(Image, "Resampling", Image), "BICUBIC")
 _U2NETP_SESSION = None
@@ -26,7 +26,7 @@ LANDMARK_KEYWORDS = (
     "gateway of india", "red fort", "qutub minar", "burj khalifa", "manali", "spiti",
     "baga", "palolem", "snow", "hill", "hills", "himalaya", "nightlife", "club",
     "eiffel", "shibuya", "tokyo tower", "n seoul tower", "darwaza", "mahal", "trek", "trekking",
-    "market", "bazaar", "festival", "dance", "bhangra", "garba", "ghoomar", "lavani",
+    "market", "bazaar", "festival", "dance", "bhangra", "garba", "ghoomar", "lavani", "baraat",
 )
 
 WIDE_OBJECT_KEYWORDS = (
@@ -53,7 +53,7 @@ PERSON_QUERY_KEYWORDS = (
     "founder", "ceo", "king", "queen", "hero", "player", "star", "bollywood",
     "khan", "kohli", "dhoni", "modi", "sachin", "amitabh", "shah rukh",
     "woman", "girl", "dancer", "chori", "porgi", "saree", "ghagra", "bhangra",
-    "garba", "ghoomar", "lavani",
+    "garba", "ghoomar", "lavani", "baraat", "wedding",
 )
 
 BIO_REJECT_WORDS = (
@@ -67,6 +67,11 @@ BUILDING_REJECT_WORDS = (
     "headquarters", "hq", "office", "building", "campus", "facade", "corporate",
     "exterior", "factory", "plant", "warehouse", "storefront", "shop_front",
     "noida", "gurgaon", "tower_building", "complex", "head_office",
+)
+
+CELEBRATION_REJECT_WORDS = (
+    "mall", "shopping_center", "billboard", "signboard", "hoarding", "storefront",
+    "plaza", "office", "corporate", "facade", "skyscraper", "commercial_building",
 )
 
 BAD_IMG_WORDS = (
@@ -140,12 +145,22 @@ def is_rejected_corporate_building(title, url_or_name, description, query):
 
 
 def is_mismatched_market_photo(title, url_or_name, query):
-    """Prevent market/bazaar queries from returning empty daytime bridges/riverfronts."""
     q = str(query or "").lower()
     if not any(w in q for w in ("market", "bazaar", "shopping")):
         return False
     blob = f"{title or ''} {url_or_name or ''}".lower()
     return any(b in blob for b in ("riverfront", "bridge", "dam", "highway", "flyover", "canal"))
+
+
+def is_mismatched_celebration_photo(title, url_or_name, query):
+    """Prevent wedding/DJ/festival/dance queries from returning glass malls or billboards."""
+    q = str(query or "").lower()
+    if not any(w in q for w in ("wedding", "dj", "celebration", "festival", "baraat", "dance", "party", "swag")):
+        return False
+    if any(w in q for w in ("mall", "skyline", "tower", "skyscraper")):
+        return False
+    blob = f"{title or ''} {url_or_name or ''}".lower()
+    return any(b in blob for b in CELEBRATION_REJECT_WORDS)
 
 
 def strip_to_object_nouns(query, strip_places=None):
@@ -260,6 +275,8 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
                     continue
                 if is_mismatched_market_photo(title, title, query):
                     continue
+                if is_mismatched_celebration_photo(title, title, query):
+                    continue
                 infos = p.get("imageinfo") or []
                 if not infos:
                     continue
@@ -271,6 +288,8 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
                 if not img_url or is_bad_thumbnail(img_url):
                     continue
                 if is_rejected_corporate_building(title, img_url, "", query):
+                    continue
+                if is_mismatched_celebration_photo(title, img_url, query):
                     continue
                 ireq = urllib.request.Request(img_url, headers=HEADERS)
                 with urllib.request.urlopen(ireq, timeout=9) as ir:
@@ -327,6 +346,8 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                     continue
                 if is_mismatched_market_photo(title, title, clean_q):
                     continue
+                if is_mismatched_celebration_photo(title, title, clean_q):
+                    continue
                 infos = p.get("imageinfo") or []
                 if not infos:
                     continue
@@ -351,6 +372,8 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                 if not img_url or is_bad_thumbnail(img_url):
                     continue
                 if is_rejected_corporate_building(title, img_url, "", clean_q):
+                    continue
+                if is_mismatched_celebration_photo(title, img_url, clean_q):
                     continue
                 try:
                     ireq = urllib.request.Request(img_url, headers=HEADERS)
@@ -613,7 +636,6 @@ def remove_plain_bg_offline(img, thresh=44):
         for (r, g, b, _) in corners
         if abs(r - r0) < 38 and abs(g - g0) < 38 and abs(b - b0) < 38
     )
-    # Also accept bright studio backgrounds (white/cream/light-gray)
     bright_studio = sum(1 for (r, g, b, _) in corners if r > 185 and g > 185 and b > 185)
     if similar < 3 and bright_studio < 3:
         return rgba
@@ -667,7 +689,7 @@ def _apply_collage_tilt(rgba, side="left"):
     return rgba.rotate(angle, resample=_BICUBIC, expand=True)
 
 
-def make_sticker_cutout(img, side="left", max_size=(620, 440), outline_px=10, shadow_blur=14):
+def make_sticker_cutout(img, side="left", max_size=(600, 420), outline_px=10, shadow_blur=14):
     rgba = img.convert("RGBA")
     bbox = rgba.getbbox()
     if bbox:
@@ -699,24 +721,17 @@ def make_sticker_cutout(img, side="left", max_size=(620, 440), outline_px=10, sh
     return _apply_collage_tilt(out, side=side)
 
 
-def make_floating_sticker_card(img, side="left", query="", target_size=(540, 360)):
-    """
-    Aspect-safe floating sticker card:
-      - Wide objects (banknotes, trains, cars): contain within 580x340 (never crop edges)
-      - Tall objects (glasses of lassi/chaas, smartphones, portraits/attire): contain within
-        420x420 so glass rims / heads / full attire NEVER get brutally cropped!
-      - Standard landscape photos: clean 540x360 rounded editorial frame.
-    """
+def make_floating_sticker_card(img, side="left", query="", target_size=(520, 345)):
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     rgb = img.convert("RGB")
     aspect = rgb.width / float(max(1, rgb.height))
 
     if aspect >= 1.72 or is_wide_object_query(query):
-        photo = ImageOps.contain(rgb, (580, 340), _LANCZOS).convert("RGBA")
+        photo = ImageOps.contain(rgb, (560, 330), _LANCZOS).convert("RGBA")
         cw, ch = photo.size
         radius = 18
     elif aspect <= 0.85 or is_tall_object_query(query):
-        photo = ImageOps.contain(rgb, (440, 410), _LANCZOS).convert("RGBA")
+        photo = ImageOps.contain(rgb, (430, 390), _LANCZOS).convert("RGBA")
         cw, ch = photo.size
         radius = 24
     else:
@@ -760,7 +775,7 @@ def make_floating_sticker_card(img, side="left", query="", target_size=(540, 360
     return _apply_collage_tilt(canvas, side=side)
 
 
-def prepare_versus_subject(image_path, query="", side="left", max_size=(620, 440)):
+def prepare_versus_subject(image_path, query="", side="left", max_size=(600, 420)):
     if not image_path or not os.path.exists(image_path):
         return None, False
 
@@ -768,7 +783,7 @@ def prepare_versus_subject(image_path, query="", side="left", max_size=(620, 440
         mtime = int(os.path.getmtime(image_path))
     except Exception:
         mtime = 0
-    key_raw = f"v4|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
+    key_raw = f"v5|{query}|{os.path.basename(image_path)}|{mtime}|{side}|{max_size}"
     key = hashlib.md5(key_raw.encode("utf-8")).hexdigest()
     cached_cut = os.path.join(CACHE_DIR, f"{key}_cut.png")
     cached_card = os.path.join(CACHE_DIR, f"{key}_card.png")

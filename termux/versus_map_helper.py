@@ -12,9 +12,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAP_CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
 os.makedirs(MAP_CACHE_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/8.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/9.0 (contact: local-render)"}
 TILE_SZ = 512
-RIG_VERSION = "v8_clean"
+RIG_VERSION = "v9_viral"
 
 VALID_MAP_STYLES = ("dark_vector", "clean_editorial", "dof_satellite")
 MAP_STYLE_ALIASES = {
@@ -256,11 +256,6 @@ def _apply_cinematic_vignette(img_rgba, strength=65, color_rgb=(4, 8, 18)):
 
 
 def _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style="dark_vector"):
-    """
-    Fetch 100% free, NO-API-KEY, LABEL-FREE base map tiles (ZERO small-town spam!).
-    Borders & coastlines come cleanly from Esri Base tiles; State & Country names are
-    drawn natively in razor-sharp typography by _draw_macro_geo_labels().
-    """
     map_style = normalize_map_style(map_style)
 
     while zoom > 2:
@@ -360,9 +355,8 @@ def _draw_macro_geo_labels(
     """
     Draw ONLY clean, editorial-grade State, Country & Ocean names natively via Pillow.
     ZERO small towns/cities!
-    For zoomed-in hi_res views, clamps nearby surrounding states/countries/seas smoothly
-    into the visible safe perimeter along their true compass direction so there is NEVER
-    an empty dark void around a zoomed-in city (like Ahmedabad or Amritsar).
+    For zoomed-in hi_res views, ensures balanced quadrant coverage (3–4 neighboring
+    states/countries/seas distributed cleanly around the hero sticker).
     """
     d = ImageDraw.Draw(base_rgba)
     is_light = map_style == "clean_editorial"
@@ -371,21 +365,19 @@ def _draw_macro_geo_labels(
     occupied = []
     for bb in (blocked_boxes or []):
         if bb:
-            occupied.append((bb[0] - 46, bb[1] - 46, bb[2] + 46, bb[3] + 68))
+            occupied.append((bb[0] - 42, bb[1] - 42, bb[2] + 42, bb[3] + 64))
 
-    # On hi_res vertical canvases (1240x2204), keep labels clear of:
-    # - top HUD + hero sticker (y < 860)
-    # - bottom title + caption safe zone (y > height - 660)
+    # On hi_res vertical canvases (1240x2204), keep labels clear of top sticker & Reels-safe bottom UI
     if is_hi_res:
-        safe_x0, safe_x1 = 110, width - 110
-        safe_y0, safe_y1 = 860, height - 680
+        safe_x0, safe_x1 = 96, width - 96
+        safe_y0, safe_y1 = 760, height - 740
     else:
         safe_x0, safe_x1 = 80, width - 80
         safe_y0, safe_y1 = 120, height - 120
 
     def _try_place(name, px, py, kind, directional=False):
         if kind == "country":
-            font_sz = 34 if not is_hi_res else 28
+            font_sz = 34 if not is_hi_res else 27
             fill_col = (30, 41, 59, 215) if is_light else (226, 232, 240, 210)
             stroke_col = (248, 250, 252, 200) if is_light else (8, 14, 26, 230)
             stroke_w = 4
@@ -407,12 +399,11 @@ def _draw_macro_geo_labels(
         bb = d.textbbox((0, 0), display_txt, font=font, stroke_width=stroke_w)
         tw, th = bb[2] - bb[0], bb[3] - bb[1]
 
-        # Keep fully inside canvas horizontally so words never slice off edge (no half-cut 'UTTAR' / 'IND')
         cx_clamped = max(safe_x0 + tw / 2.0, min(safe_x1 - tw / 2.0, px))
         cy_clamped = max(safe_y0 + th / 2.0, min(safe_y1 - th / 2.0, py))
         x0 = cx_clamped - tw / 2.0
         y0 = cy_clamped - th / 2.0
-        box = (x0 - 18, y0 - 12, x0 + tw + 18, y0 + th + 12)
+        box = (x0 - 16, y0 - 12, x0 + tw + 16, y0 + th + 12)
 
         for ob in occupied:
             if not (box[2] < ob[0] or box[0] > ob[2] or box[3] < ob[1] or box[1] > ob[3]):
@@ -430,12 +421,11 @@ def _draw_macro_geo_labels(
         return True
 
     drawn_names = set()
-    # Pass 1: Labels whose true coordinates lie inside the visible safe frame
     order_rank = {"country": 0, "state": 1, "water": 2}
     ordered = sorted(MACRO_GEO_LABELS, key=lambda item: order_rank.get(item[3], 9))
 
     nearby_outside = []
-    frame_cx, frame_cy = width / 2.0, height / 2.0
+    frame_cx, frame_cy = width / 2.0, (safe_y0 + safe_y1) / 2.0
 
     for name, lon, lat, kind in ordered:
         if name in excluded or name in drawn_names:
@@ -449,14 +439,15 @@ def _draw_macro_geo_labels(
                 drawn_names.add(name)
         elif is_hi_res:
             dist = math.hypot(px - frame_cx, py - frame_cy)
-            if dist <= max(width, height) * 2.4:
+            if dist <= max(width, height) * 3.2:
                 nearby_outside.append((dist, name, px, py, kind))
 
-    # Pass 2 (hi_res only): If fewer than 3 surrounding state/country labels are visible,
-    # project the closest neighboring states/countries/seas onto the perimeter in their true direction!
-    if is_hi_res and len(drawn_names) < 3 and nearby_outside:
+    # Pass 2 (hi_res): Fill up to 4 balanced surrounding macro labels along their true compass direction
+    if is_hi_res and len(drawn_names) < 4 and nearby_outside:
         nearby_outside.sort(key=lambda item: item[0])
         mid_y = (safe_y0 + safe_y1) / 2.0
+        rx = width * 0.36
+        ry = (safe_y1 - safe_y0) * 0.44
         for _dist, name, px, py, kind in nearby_outside:
             if len(drawn_names) >= 4:
                 break
@@ -466,11 +457,17 @@ def _draw_macro_geo_labels(
             dy = py - mid_y
             norm = max(1.0, math.hypot(dx, dy))
             ux, uy = dx / norm, dy / norm
-            # Project onto an ellipse around the safe map band
-            proj_x = frame_cx + ux * (width * 0.34)
-            proj_y = mid_y + uy * ((safe_y1 - safe_y0) * 0.42)
-            if _try_place(name, proj_x, proj_y, kind, directional=True):
-                drawn_names.add(name)
+            # Try primary radius, then nudged radius if hero sticker blocks it
+            placed = False
+            for r_mul in (1.0, 1.18, 0.85):
+                proj_x = frame_cx + ux * (rx * r_mul)
+                proj_y = mid_y + uy * (ry * r_mul)
+                if _try_place(name, proj_x, proj_y, kind, directional=True):
+                    drawn_names.add(name)
+                    placed = True
+                    break
+            if not placed:
+                continue
 
 
 def _fetch_flag(country_code):
@@ -753,14 +750,17 @@ def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info
             zy = math.log2((height * 0.36) / (span_y * TILE_SZ))
             zoom = max(3, min(7, int(math.floor(min(zx, zy)))))
         else:
+            # Allow up to zoom 10 for compact cities/districts (like Thane, Mumbai, Goa)
+            # so both sides look visually balanced in size!
             zx = math.log2((width * 0.54) / (span_x * TILE_SZ))
             zy = math.log2((height * 0.33) / (span_y * TILE_SZ))
-            zoom = max(4, min(9, int(math.floor(min(zx, zy)))))
+            zoom = max(4, min(10, int(math.floor(min(zx, zy)))))
         n = 2 ** zoom
-        cy = cy - (height * 0.055) / float(n * TILE_SZ)
+        # Place hero territory slightly above vertical center so it sits cleanly between sticker & title
+        cy = cy - (height * 0.035) / float(n * TILE_SZ)
     else:
         cx, cy = _lonlat_to_mercator(float(info["lon"]), float(info["lat"]))
-        zoom = 8
+        zoom = 9
 
     base, center_px, center_py, n = _fetch_styled_map_canvas(cx, cy, zoom, width, height, map_style=map_style)
     vig_str = 38 if map_style == "clean_editorial" else 65
