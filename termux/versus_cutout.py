@@ -13,7 +13,7 @@ MODEL_DIR = os.path.join(BASE_DIR, "_versus_cache", "models")
 os.makedirs(CACHE_DIR, exist_ok=True)
 os.makedirs(MODEL_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/5.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/6.0 (contact: local-render)"}
 _LANCZOS = getattr(getattr(Image, "Resampling", Image), "LANCZOS")
 _BICUBIC = getattr(getattr(Image, "Resampling", Image), "BICUBIC")
 _U2NETP_SESSION = None
@@ -25,13 +25,20 @@ LANDMARK_KEYWORDS = (
     "statue", "monument", "valley", "waterfall", "lake", "river", "coast", "sunset",
     "gateway of india", "red fort", "qutub minar", "burj khalifa", "manali", "spiti",
     "baga", "palolem", "snow", "hill", "hills", "himalaya", "nightlife", "club",
-    "eiffel", "shibuya", "tokyo tower", "darwaza", "mahal", "trek", "trekking",
+    "eiffel", "shibuya", "tokyo tower", "n seoul tower", "darwaza", "mahal", "trek", "trekking",
 )
 
 WIDE_OBJECT_KEYWORDS = (
-    "rupee", "yen", "dollar", "euro", "pound", "note", "banknote",
+    "rupee", "yen", "won", "dollar", "euro", "pound", "note", "banknote",
     "currency", "bill", "train", "shinkansen", "vande bharat", "express",
     "car", "sedan", "suv", "bike", "motorcycle", "scooter", "scooty",
+)
+
+PRODUCT_QUERY_KEYWORDS = (
+    "phone", "smartphone", "mobile", "iphone", "galaxy", "samsung", "lava",
+    "xiaomi", "oneplus", "realme", "oppo", "vivo", "pixel", "laptop", "watch",
+    "car", "suv", "sedan", "bike", "motorcycle", "scooter", "scooty", "train",
+    "banknote", "note", "currency", "food", "dish", "drink", "chai", "coffee",
 )
 
 PERSON_QUERY_KEYWORDS = (
@@ -45,6 +52,12 @@ BIO_REJECT_WORDS = (
     "member of", "player", "author", "journalist", "portrait", "headshot",
     "chief minister", "indian film", "film director", "businessman", "footballer",
     "musician", "comedian", "youtuber", "influencer", "legislator",
+)
+
+BUILDING_REJECT_WORDS = (
+    "headquarters", "hq", "office", "building", "campus", "facade", "corporate",
+    "exterior", "factory", "plant", "warehouse", "storefront", "shop_front",
+    "noida", "gurgaon", "tower_building", "complex", "head_office",
 )
 
 BAD_IMG_WORDS = (
@@ -61,7 +74,7 @@ FILLER_QUERY_WORDS = (
     "transparent", "png", "cutout", "vector", "icon", "isolated", "photo",
     "image", "modern", "close", "up", "famous", "popular", "best", "top",
     "rented", "rental", "local", "traditional", "authentic", "indian", "japanese",
-    "goan", "himachali", "street", "style", "vibe", "vibes", "dream",
+    "korean", "south", "goan", "himachali", "street", "style", "vibe", "vibes", "dream",
 )
 
 
@@ -80,6 +93,11 @@ def is_wide_object_query(query):
     return any(k in q for k in WIDE_OBJECT_KEYWORDS)
 
 
+def is_product_query(query):
+    q = str(query or "").lower()
+    return any(k in q for k in PRODUCT_QUERY_KEYWORDS)
+
+
 def is_person_query(query):
     q = str(query or "").lower()
     return any(k in q for k in PERSON_QUERY_KEYWORDS)
@@ -91,6 +109,26 @@ def is_rejected_biography(title, description, query):
         return False
     blob = f"{title or ''} {description or ''}".lower()
     return any(k in blob for k in BIO_REJECT_WORDS)
+
+
+def is_rejected_corporate_building(title, url_or_name, description, query):
+    """
+    Prevent smartphone/car/product queries (like 'Lava smartphone') from
+    matching corporate headquarters / office building photos.
+    """
+    if is_landmark_query(query):
+        return False
+    if not is_product_query(query):
+        return False
+    url_blob = f"{title or ''} {url_or_name or ''}".lower()
+    if any(k in url_blob for k in BUILDING_REJECT_WORDS):
+        return True
+    desc_low = str(description or "").lower()
+    # If Wikipedia page is the company itself AND thumbnail has building/office cues
+    if any(c in desc_low for c in ("company", "corporation", "manufacturer", "conglomerate", "multinational")):
+        if any(b in url_blob for b in ("hq", "office", "building", "campus", "tower", "noida", "seoul", "head")):
+            return True
+    return False
 
 
 def strip_to_object_nouns(query, strip_places=None):
@@ -172,10 +210,7 @@ def has_real_transparency(img):
 
 
 def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_places=None):
-    """
-    Search Wikimedia Commons directly for real transparent PNG cutouts
-    using stripped object nouns for much higher hit rate.
-    """
+    """Search Wikimedia Commons directly for real transparent PNG cutouts."""
     candidates = []
     for raw_q in (query, fallback_query):
         if not raw_q:
@@ -183,7 +218,6 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
         nouns = strip_to_object_nouns(raw_q, strip_places=strip_places)
         if nouns and nouns not in candidates:
             candidates.append(nouns)
-        # Also try last 2 object words (e.g. 'Honda Activa scooter' -> 'Activa scooter')
         parts = nouns.split()
         if len(parts) > 2:
             short_q = " ".join(parts[-2:])
@@ -209,6 +243,8 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
                 title = str(p.get("title") or "")
                 if is_bad_thumbnail(title) or is_rejected_biography(title, "", query):
                     continue
+                if is_rejected_corporate_building(title, title, "", query):
+                    continue
                 infos = p.get("imageinfo") or []
                 if not infos:
                     continue
@@ -218,6 +254,8 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
                     continue
                 img_url = info.get("thumburl") or info.get("url")
                 if not img_url or is_bad_thumbnail(img_url):
+                    continue
+                if is_rejected_corporate_building(title, img_url, "", query):
                     continue
                 ireq = urllib.request.Request(img_url, headers=HEADERS)
                 with urllib.request.urlopen(ireq, timeout=9) as ir:
@@ -241,10 +279,7 @@ def fetch_transparent_wikimedia_png(query, out_path, fallback_query=None, strip_
 
 
 def fetch_commons_scored_photo(query, out_path, fallback_query=None):
-    """
-    High-precision Wikimedia Commons photo search with token relevance scoring
-    and strict map/biography/expo rejection.
-    """
+    """High-precision Wikimedia Commons photo search with token scoring + HQ/bio/map rejection."""
     queries = []
     for raw_q in (query, fallback_query):
         cq = re.sub(
@@ -274,6 +309,8 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                 title = str(p.get("title") or "")
                 if is_bad_thumbnail(title) or is_rejected_biography(title, "", clean_q):
                     continue
+                if is_rejected_corporate_building(title, title, "", clean_q):
+                    continue
                 infos = p.get("imageinfo") or []
                 if not infos:
                     continue
@@ -283,7 +320,6 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                     continue
                 t_low = title.lower()
                 hits = sum(1 for tok in q_tokens if tok in t_low)
-                # Prefer landscape/square clean photos over tiny icons
                 w = int(info.get("width") or 0)
                 h = int(info.get("height") or 0)
                 if w < 300 or h < 200:
@@ -294,9 +330,11 @@ def fetch_commons_scored_photo(query, out_path, fallback_query=None):
                 scored.append((score, info, title))
 
             scored.sort(key=lambda x: x[0], reverse=True)
-            for _score, info, _title in scored[:5]:
+            for _score, info, title in scored[:5]:
                 img_url = info.get("thumburl") or info.get("url")
                 if not img_url or is_bad_thumbnail(img_url):
+                    continue
+                if is_rejected_corporate_building(title, img_url, "", clean_q):
                     continue
                 try:
                     ireq = urllib.request.Request(img_url, headers=HEADERS)
@@ -398,10 +436,6 @@ def remove_bg_local_onnx(img):
 
 
 def remove_bg_local_grabcut(img):
-    """
-    Fast offline OpenCV GrabCut center-subject segmentation (if cv2 + numpy installed).
-    Only accepts clean cutouts where 18%–82% of the frame is foreground.
-    """
     try:
         import cv2
         import numpy as np
@@ -429,7 +463,6 @@ def remove_bg_local_grabcut(img):
         if not (0.18 <= fg_ratio <= 0.78):
             return None
 
-        # Morphological smooth + resize to original
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5))
         fg_mask = cv2.morphologyEx(fg_mask, cv2.MORPH_CLOSE, kernel)
         fg_mask = cv2.GaussianBlur(fg_mask, (5, 5), 0)
@@ -612,13 +645,11 @@ def remove_bg_via_api(img_bytes):
 
 
 def _apply_collage_tilt(rgba, side="left"):
-    """Subtle alternating Reels collage tilt (-2.4 deg left / +2.4 deg right)."""
     angle = -2.4 if side == "left" else 2.4
     return rgba.rotate(angle, resample=_BICUBIC, expand=True)
 
 
 def make_sticker_cutout(img, side="left", max_size=(620, 440), outline_px=10, shadow_blur=14):
-    """Viral Reels die-cut sticker: big hero size + crisp white outline + 3D shadow + subtle tilt."""
     rgba = img.convert("RGBA")
     bbox = rgba.getbbox()
     if bbox:
@@ -651,7 +682,6 @@ def make_sticker_cutout(img, side="left", max_size=(620, 440), outline_px=10, sh
 
 
 def make_floating_sticker_card(img, side="left", query="", target_size=(540, 360)):
-    """Aspect-safe, larger tilted collage sticker card (never crops banknotes/wide objects)."""
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     rgb = img.convert("RGB")
     aspect = rgb.width / float(max(1, rgb.height))
@@ -702,18 +732,6 @@ def make_floating_sticker_card(img, side="left", query="", target_size=(540, 360
 
 
 def prepare_versus_subject(image_path, query="", side="left", max_size=(620, 440)):
-    """
-    Main entry point returning (RGBA_Image, is_cutout_bool):
-      1. Cache lookup (v3)
-      2. Landmark check -> tilted collage sticker card
-      3. Real transparent PNG -> big tilted white-outline die-cut sticker
-      4. Optional remove.bg API -> die-cut sticker
-      5. Local u2netp.onnx (if onnxruntime installed) -> die-cut sticker
-      6. Free cloud HF Space AI cutout -> die-cut sticker
-      7. Offline plain-bg floodfill -> die-cut sticker
-      8. Local OpenCV GrabCut (if cv2 installed) -> die-cut sticker
-      9. Fallback -> big tilted aspect-safe sticker card
-    """
     if not image_path or not os.path.exists(image_path):
         return None, False
 

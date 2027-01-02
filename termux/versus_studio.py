@@ -34,6 +34,7 @@ try:
         is_bad_thumbnail,
         is_landmark_query,
         is_rejected_biography,
+        is_rejected_corporate_building,
         looks_like_map_or_diagram,
         prepare_versus_subject,
     )
@@ -44,7 +45,7 @@ except Exception:
         "flag_of_", "locator_map", "map_of_", "_map.", "_map_", "route_map",
         "railway_map", "line_map", "diagram", "chart", "coat_of_arms", "emblem",
         "seal_of_", "location_", ".svg", "network_map", "system_map",
-        "shinkansen_map", "route", "corridor", "network",
+        "shinkansen_map", "route", "corridor", "network", "headquarters",
     )
 
     def looks_like_map_or_diagram(_img):
@@ -53,15 +54,19 @@ except Exception:
     def is_rejected_biography(_t, _d, _q):
         return False
 
+    def is_rejected_corporate_building(_t, _u, _d, _q):
+        return False
+
 W, H = 1080, 1920
 FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
 os.makedirs(WORK_DIR, exist_ok=True)
 WHOOSH_SFX = os.path.join(BASE_DIR, "intro_whoosh.wav")
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/5.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/6.0 (contact: local-render)"}
 _FONT_CACHE = {}
 _DIM_LAYER = Image.new("RGBA", (W, H), (4, 8, 18, 30))
+_HEAVY_DIM = Image.new("RGBA", (W, H), (5, 10, 22, 138))
 
 
 def get_font(size):
@@ -105,11 +110,94 @@ def ease_in_out(x):
 
 
 # ---------------------------------------------------------------------------
-# Procedural Audio Engine: Copyright-Free Rhythmic BGM + Pop SFX
+# Pure-Python Devanagari -> Hinglish Transliterator (Crisp Android Captions)
+# ---------------------------------------------------------------------------
+
+_DEV_VOWELS = {
+    "अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo",
+    "ऋ": "ri", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऑ": "o",
+}
+_DEV_CONSONANTS = {
+    "क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "ng",
+    "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "ny",
+    "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n",
+    "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+    "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m",
+    "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh",
+    "ष": "sh", "स": "s", "ह": "h", "ळ": "l",
+    "क़": "q", "ख़": "kh", "ग़": "gh", "ज़": "z", "ड़": "r", "ढ़": "rh", "फ़": "f",
+}
+_DEV_MATRAS = {
+    "ा": "a", "ि": "i", "ी": "i", "ु": "u", "ू": "oo",
+    "ृ": "ri", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ॉ": "o",
+}
+_DEV_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+
+
+def _devanagari_to_hinglish(text):
+    """Convert Devanagari Hindi VO to crisp readable Hinglish for 100% glitch-free Pillow captions."""
+    s = str(text or "").translate(_DEV_DIGITS)
+    if not any("\u0900" <= ch <= "\u097f" for ch in s):
+        return re.sub(r"\s+", " ", s).strip()
+
+    out = []
+    n = len(s)
+    i = 0
+    while i < n:
+        ch = s[i]
+        # Handle nukta combinations
+        if i + 1 < n and s[i + 1] == "़" and (ch + "़") in _DEV_CONSONANTS:
+            cons = _DEV_CONSONANTS[ch + "़"]
+            i += 2
+        elif ch in _DEV_CONSONANTS:
+            cons = _DEV_CONSONANTS[ch]
+            i += 1
+        elif ch in _DEV_VOWELS:
+            out.append(_DEV_VOWELS[ch])
+            i += 1
+            continue
+        elif ch in ("ं", "ँ"):
+            out.append("n")
+            i += 1
+            continue
+        elif ch == "ः":
+            out.append("h")
+            i += 1
+            continue
+        elif ch in ("।", "॥"):
+            out.append(" ")
+            i += 1
+            continue
+        elif ch in ("्", "़"):
+            i += 1
+            continue
+        else:
+            out.append(ch)
+            i += 1
+            continue
+
+        # Attach vowel/matra/halant after consonant
+        if i < n and s[i] == "्":
+            out.append(cons)
+            i += 1
+        elif i < n and s[i] in _DEV_MATRAS:
+            out.append(cons + _DEV_MATRAS[s[i]])
+            i += 1
+        else:
+            # Schwa deletion at word end
+            at_end = (i >= n) or (not ("\u0900" <= s[i] <= "\u097f")) or (s[i] in ("।", "॥"))
+            out.append(cons if at_end else cons + "a")
+
+    res = "".join(out)
+    res = re.sub(r"[^A-Za-z0-9\s\-'&₹$]", " ", res)
+    return re.sub(r"\s+", " ", res).strip()
+
+
+# ---------------------------------------------------------------------------
+# Audio Engine: Custom BGM Override + Procedural BGM + Pop SFX
 # ---------------------------------------------------------------------------
 
 def _ensure_pop_sfx():
-    """Generate a crisp 95ms Reels-style woody pop SFX (cached WAV, zero deps)."""
     out = os.path.join(WORK_DIR, "sfx_pop_v1.wav")
     if os.path.exists(out) and os.path.getsize(out) > 1000:
         return out
@@ -118,7 +206,6 @@ def _ensure_pop_sfx():
     samples = []
     for i in range(n):
         t = i / float(sr)
-        # Rising pitch pop 260Hz -> 780Hz with fast exponential decay
         freq = 260.0 + 520.0 * (1.0 - math.exp(-t * 36.0))
         env = math.sin(min(1.0, t / 0.008) * math.pi * 0.5) * math.exp(-t * 34.0)
         val = int(max(-1.0, min(1.0, math.sin(2.0 * math.pi * freq * t) * env * 0.85)) * 32767)
@@ -133,19 +220,30 @@ def _ensure_pop_sfx():
 
 def _ensure_bgm_loop():
     """
-    Generate a clean, subtle 116 BPM modern Reels bass-pulse + soft shaker groove
-    (~8.28s seamless 16-beat loop). Keeps energy high under Hindi VO without clashing.
+    Custom BGM override first (drop any trending mp3/wav as versus_bgm.mp3),
+    falling back to clean built-in 116 BPM Reels groove.
     """
+    custom_candidates = [
+        os.environ.get("VERSUS_BGM_PATH", "").strip(),
+        os.path.join(BASE_DIR, "versus_bgm.mp3"),
+        os.path.join(BASE_DIR, "versus_bgm.wav"),
+        os.path.expanduser("~/.newsreel/versus_bgm.mp3"),
+        os.path.expanduser("~/.newsreel/versus_bgm.wav"),
+        "/sdcard/Movies/NewsReel/versus_bgm.mp3",
+    ]
+    for p in custom_candidates:
+        if p and os.path.exists(p) and os.path.getsize(p) > 5000:
+            return p, True
+
     out = os.path.join(WORK_DIR, "versus_bgm_v1.wav")
     if os.path.exists(out) and os.path.getsize(out) > 20000:
-        return out
+        return out, False
     sr = 22050
     bpm = 116.0
     beat_sec = 60.0 / bpm
     total_beats = 16
     total_sec = beat_sec * total_beats
     n = int(sr * total_sec)
-    # Subtle pentatonic sub-bass progression (A1, F1, C2, G1)
     bass_notes = [55.0, 55.0, 55.0, 55.0, 43.65, 43.65, 43.65, 43.65,
                   65.41, 65.41, 65.41, 65.41, 49.00, 49.00, 49.00, 49.00]
     rng = random.Random(21)
@@ -153,23 +251,16 @@ def _ensure_bgm_loop():
     for i in range(n):
         t = i / float(sr)
         b_idx = int(t / beat_sec) % total_beats
-        b_pos = (t % beat_sec) / beat_sec  # 0..1 within beat
+        b_pos = (t % beat_sec) / beat_sec
         half_pos = (t % (beat_sec * 0.5)) / (beat_sec * 0.5)
 
-        # Soft punchy kick on every beat
         kick_freq = 48.0 + 95.0 * math.exp(-b_pos * 28.0)
         kick = math.sin(2.0 * math.pi * kick_freq * (b_pos * beat_sec)) * math.exp(-b_pos * 10.5) * 0.42
-
-        # Warm rhythmic bass pluck on off-beats
         bf = bass_notes[b_idx]
         bass_env = math.exp(-half_pos * 5.2)
         bass = (math.sin(2.0 * math.pi * bf * t) + 0.35 * math.sin(4.0 * math.pi * bf * t)) * bass_env * 0.24
-
-        # Soft closed hi-hat tick on 8th notes
         hat_env = math.exp(-half_pos * 34.0)
         hat = rng.uniform(-1.0, 1.0) * hat_env * (0.06 if (int(t / (beat_sec * 0.5)) % 2 == 1) else 0.025)
-
-        # Subtle warm pad shimmer
         pad = math.sin(2.0 * math.pi * (bf * 4.0) * t) * 0.045
 
         s = max(-0.95, min(0.95, kick + bass + hat + pad))
@@ -180,7 +271,7 @@ def _ensure_bgm_loop():
         wf.setsampwidth(2)
         wf.setframerate(sr)
         wf.writeframes(buf)
-    return out
+    return out, False
 
 
 # ---------------------------------------------------------------------------
@@ -188,12 +279,6 @@ def _ensure_bgm_loop():
 # ---------------------------------------------------------------------------
 
 def _fetch_wikimedia_image(query, out_path, fallback_query=None):
-    """
-    Relevance-guarded Wikipedia photo fetcher:
-      - Requests Wikidata short descriptions (`prop=pageimages|description`)
-      - Rejects human biographies/portraits when query is food/vehicle/object
-      - Rejects maps, diagrams, expos, and logos
-    """
     queries = []
     for raw_q in (query, fallback_query):
         cq = re.sub(
@@ -229,6 +314,8 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
                 low_u = thumb.lower()
                 if any(bad in low_u for bad in BAD_IMG_WORDS):
                     continue
+                if is_rejected_corporate_building(p_title, thumb, p_desc, clean_q):
+                    continue
                 ireq = urllib.request.Request(thumb, headers=HEADERS)
                 with urllib.request.urlopen(ireq, timeout=10) as ir:
                     raw = ir.read()
@@ -244,13 +331,6 @@ def _fetch_wikimedia_image(query, out_path, fallback_query=None):
 
 
 def auto_fetch_image(query, out_path, fallback_query=None, strip_places=None):
-    """
-    High-accuracy cutout-first fetcher:
-      1. Direct transparent PNG from Wikimedia Commons (object nouns stripped)
-      2. Biography/map-guarded Wikipedia photo (checks Wikidata description!)
-      3. Relevance-scored Wikimedia Commons photo
-      4. Project's imgsearch.py fallback (with visual map guard)
-    """
     if os.path.exists(out_path) and os.path.getsize(out_path) > 2500:
         if not looks_like_map_or_diagram(out_path):
             return out_path
@@ -310,12 +390,7 @@ def load_premium_element(path, side="left", query="", target_size=(540, 360)):
 
 
 def auto_generate_tts(text, out_audio):
-    """
-    Consistent, energetic Reels TTS:
-      - LOCKED to ONE single voice across all beats & retries (fixes mid-video male->female switch!)
-      - Energetic +15% speaking rate & +2Hz pitch for viral Shorts/Reels pacing
-      - 3x retry with backoff so NO beat ever goes silent
-    """
+    """Consistent locked voice + energetic +15% speed with 3x retry."""
     clean_text = re.sub(r"\s+", " ", str(text or "").strip())
     if not clean_text:
         return None
@@ -327,7 +402,6 @@ def auto_generate_tts(text, out_audio):
     tts_py = os.path.join(BASE_DIR, "tts.py")
 
     for attempt in range(3):
-        # Prefer edge-tts directly with locked voice + energetic rate
         if has_edge:
             try:
                 cmd = [
@@ -344,7 +418,6 @@ def auto_generate_tts(text, out_audio):
             except Exception:
                 pass
 
-        # Fallback to project tts.py ONLY if edge-tts CLI is unavailable/failed
         if os.path.exists(tts_py):
             for cmd in [
                 [sys.executable, tts_py, clean_text, out_audio],
@@ -378,6 +451,23 @@ def get_audio_duration(audio_path, default_dur=2.6):
             timeout=10,
         )
         return max(1.85, float(res.stdout.strip()) + 0.14)
+    except Exception:
+        return default_dur
+
+
+def get_media_duration(media_path, default_dur=30.0):
+    try:
+        res = subprocess.run(
+            [
+                "ffprobe", "-v", "error", "-show_entries", "format=duration",
+                "-of", "default=noprint_wrappers=1:nokey=1", media_path,
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=10,
+        )
+        return float(res.stdout.strip())
     except Exception:
         return default_dur
 
@@ -476,12 +566,14 @@ def _convert_plan_scenes_to_beats(data, side_labels):
             title = str(sc.get("caption_en") or sc.get("title") or "").strip()
             kicker = str(sc.get("kicker") or sc.get("label") or "").strip()
             vo = str(sc.get("line") or sc.get("vo") or "").strip()
+            cap_rom = str(sc.get("caption_rom") or "").strip()
             q = str(sc.get("search_query") or sc.get("image_query") or f"{title} {place_label}").strip()
             beats.append({
                 "side": side,
                 "title": title,
                 "kicker": kicker,
                 "vo": vo,
+                "caption_rom": cap_rom,
                 "image_query": q,
                 "duration": float(sc.get("duration") or 2.6),
                 "style": style_cycle[i % len(style_cycle)],
@@ -584,7 +676,7 @@ def _convert_plan_scenes_to_beats(data, side_labels):
 
 
 # ---------------------------------------------------------------------------
-# Bold Reference-Style Kinetic Typography
+# Bold Reference-Style Typography + Synced Captions + Round HUD
 # ---------------------------------------------------------------------------
 
 def _fit_wrapped_text(text, max_width=880, max_lines=2, start_size=64, min_size=36):
@@ -709,7 +801,7 @@ def _build_torn_brush_overlay(text, seed=1, start_size=60, max_width=860):
     return canvas, sparks
 
 
-def _build_outlined_text_overlay(text, start_size=66, max_width=880):
+def _build_outlined_text_overlay(text, start_size=66, max_width=880, fill_rgb=(255, 255, 255)):
     lines, font = _fit_wrapped_text(text, max_width=max_width, max_lines=2, start_size=start_size, min_size=38)
     if not lines:
         return None
@@ -737,9 +829,143 @@ def _build_outlined_text_overlay(text, start_size=66, max_width=880):
         tx = pad + (max_lw - lw) // 2 - ox
         ty = cur_y - oy
         d.text((tx + 6, ty + 9), ln, font=font, fill=(0, 0, 0, 220), stroke_width=stroke_w, stroke_fill=(0, 0, 0, 220))
-        d.text((tx, ty), ln, font=font, fill=(255, 255, 255, 255), stroke_width=stroke_w, stroke_fill=(10, 14, 24, 255))
+        d.text((tx, ty), ln, font=font, fill=(*fill_rgb, 255), stroke_width=stroke_w, stroke_fill=(10, 14, 24, 255))
         cur_y += lh + line_gap
 
+    return canvas
+
+
+def _build_synced_caption_frames(caption_text, chunk_size=3):
+    """
+    Pre-render live 2-3 word caption sprites with active-word yellow highlight.
+    Returns list of (word_index, RGBA_sprite) — zero per-frame text layout overhead!
+    """
+    clean = re.sub(r"\s+", " ", str(caption_text or "").strip())
+    if not clean:
+        return []
+    words = [w.upper() for w in clean.split(" ") if w.strip()]
+    if not words:
+        return []
+
+    font = get_font(38)
+    stroke_w = 6
+    gap = 16
+    tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
+
+    chunks = [words[i:i + chunk_size] for i in range(0, len(words), chunk_size)]
+    sprites = []
+    for ch_words in chunks:
+        # Measure chunk words
+        w_info = []
+        total_w = 0
+        max_h = 0
+        for w in ch_words:
+            bb = tmp.textbbox((0, 0), w, font=font, stroke_width=stroke_w)
+            ww, wh = bb[2] - bb[0], bb[3] - bb[1]
+            w_info.append((w, ww, wh, bb[0], bb[1]))
+            total_w += ww
+            max_h = max(max_h, wh)
+        total_w += gap * max(0, len(ch_words) - 1)
+
+        pad_x, pad_y = 26, 14
+        cw, ch_h = total_w + pad_x * 2, max_h + pad_y * 2
+
+        for active_i in range(len(ch_words)):
+            canvas = Image.new("RGBA", (cw + 8, ch_h + 10), (0, 0, 0, 0))
+            d = ImageDraw.Draw(canvas)
+            # Dark translucent backing pill for legibility over any satellite terrain
+            d.rounded_rectangle([4, 4, 4 + cw, 4 + ch_h], radius=18, fill=(8, 12, 22, 185))
+            cur_x = 4 + pad_x
+            for j, (w, ww, wh, ox, oy) in enumerate(w_info):
+                tx = cur_x - ox
+                ty = 4 + pad_y + (max_h - wh) // 2 - oy
+                col = (250, 204, 21, 255) if j == active_i else (255, 255, 255, 255)
+                d.text((tx + 2, ty + 3), w, font=font, fill=(0, 0, 0, 220), stroke_width=stroke_w, stroke_fill=(0, 0, 0, 220))
+                d.text((tx, ty), w, font=font, fill=col, stroke_width=stroke_w, stroke_fill=(10, 14, 24, 255))
+                cur_x += ww + gap
+            sprites.append(canvas)
+    return sprites
+
+
+def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left"):
+    """Top safe-zone sleek ROUND X/N counter + thin animated progress bar."""
+    accent = (56, 189, 248) if side == "right" else (250, 204, 21)
+    d = ImageDraw.Draw(img)
+
+    # 1. Thin top progress bar (y=118)
+    bar_x0, bar_x1, bar_y = 90, W - 90, 118
+    bar_h = 8
+    d.rounded_rectangle([bar_x0, bar_y, bar_x1, bar_y + bar_h], radius=4, fill=(255, 255, 255, 55))
+    fill_w = int((bar_x1 - bar_x0) * max(0.02, min(1.0, overall_progress)))
+    if fill_w > 4:
+        d.rounded_rectangle([bar_x0, bar_y, bar_x0 + fill_w, bar_y + bar_h], radius=4, fill=(*accent, 245))
+
+    # 2. Sleek ROUND pill centered below bar (y=140)
+    txt = f"ROUND {round_idx} / {total_rounds}"
+    font = get_font(26)
+    bb = d.textbbox((0, 0), txt, font=font)
+    tw, th = bb[2] - bb[0], bb[3] - bb[1]
+    px, py = 22, 8
+    pw, ph = tw + px * 2, th + py * 2
+    x0 = (W - pw) // 2
+    y0 = 140
+    d.rounded_rectangle([x0, y0, x0 + pw, y0 + ph], radius=ph // 2, fill=(10, 16, 30, 215), outline=(*accent, 220), width=2)
+    d.text((x0 + px - bb[0], y0 + py - bb[1]), txt, font=font, fill=(255, 255, 255, 255))
+
+
+def _make_flag_badge(flag_img, label, side="left", size=(330, 220)):
+    """Build a crisp rounded flag card (or gradient badge if state/city) for Intro & Outro."""
+    accent = (56, 189, 248) if side == "right" else (250, 204, 21)
+    bw, bh = size
+    pad = 24
+    canvas = Image.new("RGBA", (bw + pad * 2, bh + pad * 2 + 62), (0, 0, 0, 0))
+    d = ImageDraw.Draw(canvas)
+
+    # Drop shadow
+    sh = Image.new("L", canvas.size, 0)
+    ImageDraw.Draw(sh).rounded_rectangle([pad, pad + 10, pad + bw, pad + bh + 10], radius=24, fill=200)
+    sh = sh.filter(ImageFilter.GaussianBlur(radius=14))
+    sh_l = Image.new("RGBA", canvas.size, (0, 0, 0, 255))
+    sh_l.putalpha(sh)
+    canvas.alpha_composite(sh_l)
+
+    if flag_img is not None:
+        card = ImageOps.fit(flag_img.convert("RGB"), (bw, bh), Image.Resampling.LANCZOS).convert("RGBA")
+    else:
+        c1 = (249, 115, 22) if side == "left" else (14, 165, 233)
+        card = Image.new("RGBA", (bw, bh), (*c1, 255))
+        cd = ImageDraw.Draw(card)
+        initials = "".join(w[0] for w in str(label).split()[:2]).upper() or "VS"
+        f_big = get_font(86)
+        bb = cd.textbbox((0, 0), initials, font=f_big)
+        cd.text(((bw - (bb[2] - bb[0])) // 2 - bb[0], (bh - (bb[3] - bb[1])) // 2 - bb[1]), initials, font=f_big, fill=(255, 255, 255, 255))
+
+    mask = Image.new("L", (bw, bh), 0)
+    ImageDraw.Draw(mask).rounded_rectangle([0, 0, bw, bh], radius=24, fill=255)
+    card.putalpha(mask)
+    canvas.paste(card, (pad, pad), card)
+    d.rounded_rectangle([pad, pad, pad + bw, pad + bh], radius=24, outline=(*accent, 250), width=6)
+
+    # Place name below flag
+    lbl = str(label or "").strip().upper()
+    f_lbl = get_font(34 if len(lbl) <= 12 else 28)
+    bb = d.textbbox((0, 0), lbl, font=f_lbl, stroke_width=5)
+    lw = bb[2] - bb[0]
+    lx = (canvas.width - lw) // 2 - bb[0]
+    ly = pad + bh + 16 - bb[1]
+    d.text((lx, ly), lbl, font=f_lbl, fill=(255, 255, 255, 255), stroke_width=5, stroke_fill=(10, 14, 24, 255))
+    return canvas
+
+
+def _build_vs_emblem():
+    size = 156
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    d = ImageDraw.Draw(canvas)
+    d.ellipse([8, 12, size - 8, size - 4], fill=(0, 0, 0, 165))
+    d.ellipse([8, 8, size - 8, size - 8], fill=(250, 204, 21, 255), outline=(255, 255, 255, 255), width=6)
+    f = get_font(62)
+    bb = d.textbbox((0, 0), "VS", font=f)
+    d.text(((size - (bb[2] - bb[0])) // 2 - bb[0], (size - (bb[3] - bb[1])) // 2 - bb[1] - 2), "VS", font=f, fill=(10, 16, 28, 255))
     return canvas
 
 
@@ -759,9 +985,15 @@ def _prepare_beat_overlays(beat, idx, place_label):
     else:
         beat["_brush_main"], beat["_sparks_main"] = _build_torn_brush_overlay(title, seed=idx + 3, start_size=60, max_width=860)
 
+    # Pre-render live 2-3 word synced Hinglish captions
+    raw_cap = str(beat.get("caption_rom") or "").strip()
+    if not raw_cap:
+        raw_cap = _devanagari_to_hinglish(beat.get("vo") or "")
+    beat["_caption_sprites"] = _build_synced_caption_frames(raw_cap, chunk_size=3)
+
 
 # ---------------------------------------------------------------------------
-# Hybrid 2-Layer Razor-Sharp Fly-Over Camera
+# Hybrid 2-Layer Razor-Sharp Fly-Over Camera + Intro & Outro Renderers
 # ---------------------------------------------------------------------------
 
 def _crop_master_camera(master, cx, cy, crop_w, crop_h):
@@ -774,12 +1006,7 @@ def _crop_master_camera(master, cx, cy, crop_w, crop_h):
 
 
 def _render_hi_res_hold(hi_canvas, side, hold_p):
-    """
-    Smooth slow zoom-in on supersampled 1240x2204 canvas.
-    Because source is 1240x2204, cropping down to 1080x1920 NEVER upscales -> razor sharp!
-    """
     hw, hh = hi_canvas.size
-    # Zoom from full canvas (1.0x) down to ~0.90x (still >= 1116px wide!)
     scale = 1.0 - 0.085 * hold_p
     cw = max(W, int(hw * scale))
     ch = max(H, int(hh * scale))
@@ -788,6 +1015,16 @@ def _render_hi_res_hold(hi_canvas, side, hold_p):
     left = max(0, min(hw - cw, (hw - cw) // 2 + dx))
     top = max(0, min(hh - ch, (hh - ch) // 2))
     return hi_canvas.crop((left, top, left + cw, top + ch)).resize((W, H), Image.Resampling.BILINEAR)
+
+
+def _render_wide_bg(rig, bg_cache, p):
+    if rig and rig.get("ok") and rig.get("master") is not None:
+        master = rig["master"]
+        wc = rig["cams"]["wide"]
+        scale = 1.06 - 0.08 * ease_in_out(p)
+        return _crop_master_camera(master, wc["cx"], wc["cy"], wc["w"] * scale, wc["h"] * scale)
+    base_map = bg_cache.get("left") or Image.new("RGB", (W, H), (11, 18, 32))
+    return base_map.resize((W, H), Image.Resampling.BILINEAR)
 
 
 def _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration):
@@ -861,7 +1098,62 @@ def _paste_pop_scale(dst, overlay, cx, cy, progress):
     dst.paste(scaled, (cx - nw // 2, cy - nh // 2 + y_slide), scaled)
 
 
-def render_beat_frame(beat, rig, bg_cache, t_local, duration, prev_side=None):
+def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration):
+    """1.5s Viral VS Intro Hook: wide map zoom + side flags slam + VS emblem + title."""
+    bg = _render_wide_bg(rig, bg_cache, t_local / max(0.1, duration)).convert("RGBA")
+    bg.alpha_composite(_HEAVY_DIM)
+
+    left_badge = intro_assets["left_badge"]
+    right_badge = intro_assets["right_badge"]
+    vs_emblem = intro_assets["vs_emblem"]
+    title_ov = intro_assets["title_ov"]
+    sub_ov = intro_assets["sub_ov"]
+
+    # Flags slide in from left & right (0.0 -> 0.36s)
+    p_slide = ease_out_back(min(1.0, t_local / 0.36))
+    lx = int(-260 + (285 + 260) * p_slide)
+    rx = int(W + 260 - (W + 260 - (W - 285)) * p_slide)
+    bg.paste(left_badge, (lx - left_badge.width // 2, 820 - left_badge.height // 2), left_badge)
+    bg.paste(right_badge, (rx - right_badge.width // 2, 820 - right_badge.height // 2), right_badge)
+
+    # VS emblem slam (0.18 -> 0.46s)
+    if t_local >= 0.18:
+        _paste_pop_scale(bg, vs_emblem, W // 2, 790, min(1.0, (t_local - 0.18) / 0.28))
+
+    # Bold top headline + bottom hook
+    if t_local >= 0.10 and title_ov is not None:
+        _paste_pop_scale(bg, title_ov, W // 2, 500, min(1.0, (t_local - 0.10) / 0.28))
+    if t_local >= 0.38 and sub_ov is not None:
+        _paste_pop_scale(bg, sub_ov, W // 2, 1170, min(1.0, (t_local - 0.38) / 0.26))
+
+    return bg.convert("RGB")
+
+
+def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration):
+    """2.2s Viral Side-by-Side Flag Outro CTA."""
+    bg = _render_wide_bg(rig, bg_cache, 1.0 - t_local / max(0.1, duration)).convert("RGBA")
+    bg.alpha_composite(_HEAVY_DIM)
+
+    left_badge = outro_assets["left_badge"]
+    right_badge = outro_assets["right_badge"]
+    vs_emblem = outro_assets["vs_emblem"]
+    cta_top = outro_assets["cta_top"]
+    cta_pill = outro_assets["cta_pill"]
+
+    p_in = min(1.0, t_local / 0.32)
+    _paste_pop_scale(bg, left_badge, 285, 840, p_in)
+    _paste_pop_scale(bg, right_badge, W - 285, 840, p_in)
+    if t_local >= 0.14:
+        _paste_pop_scale(bg, vs_emblem, W // 2, 810, min(1.0, (t_local - 0.14) / 0.26))
+    if t_local >= 0.08 and cta_top is not None:
+        _paste_pop_scale(bg, cta_top, W // 2, 515, min(1.0, (t_local - 0.08) / 0.28))
+    if t_local >= 0.32 and cta_pill is not None:
+        _paste_pop_scale(bg, cta_pill, W // 2, 1210, min(1.0, (t_local - 0.32) / 0.26))
+
+    return bg.convert("RGB")
+
+
+def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_beats, prev_side=None):
     side = beat.get("side", "left")
 
     # 1. Hybrid 2-Layer Razor-Sharp Satellite Map with Fly-Over Camera
@@ -871,13 +1163,19 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, prev_side=None):
     if t_local >= 0.56:
         img.alpha_composite(_DIM_LAYER)
 
-    # 2. Bigger Tilted Die-Cut Sticker / Collage Card ABOVE the map (pops in right after landing)
+    # 2. Top Safe-Zone Round Counter + Thin Progress Bar
+    total_rounds = max(1, (total_beats + 1) // 2)
+    cur_round = min(total_rounds, (beat_idx // 2) + 1)
+    overall_p = (beat_idx + (t_local / max(0.1, duration))) / float(max(1, total_beats))
+    _draw_round_hud(img, cur_round, total_rounds, overall_p, side=side)
+
+    # 3. Bigger Tilted Die-Cut Sticker / Collage Card ABOVE the map
     asset = beat.get("_asset")
     if asset is not None and t_local >= 0.56:
         ep = min(1.0, (t_local - 0.56) / 0.24)
-        _paste_pop_scale(img, asset, W // 2, 470, ep)
+        _paste_pop_scale(img, asset, W // 2, 495, ep)
 
-    # 3. Bold Kicker + Viral Typography BELOW the map (clean safe zone)
+    # 4. Bold Kicker + Viral Title BELOW the map
     kicker_pill = beat.get("_kicker_pill")
     brush_main = beat.get("_brush_main")
     sparks_main = beat.get("_sparks_main")
@@ -885,11 +1183,11 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, prev_side=None):
 
     if kicker_pill is not None and t_local >= 0.62:
         kp = min(1.0, (t_local - 0.62) / 0.18)
-        _paste_pop_scale(img, kicker_pill, W // 2, 1380, kp)
+        _paste_pop_scale(img, kicker_pill, W // 2, 1365, kp)
 
     if t_local >= 0.66:
         tp_txt = min(1.0, (t_local - 0.66) / 0.22)
-        anchor_y = 1485
+        anchor_y = 1465
         if brush_main is not None:
             bx = (W - brush_main.width) // 2
             by = anchor_y - brush_main.height // 2
@@ -900,7 +1198,89 @@ def render_beat_frame(beat, rig, bg_cache, t_local, duration, prev_side=None):
         elif outline_main is not None:
             _paste_pop_scale(img, outline_main, W // 2, anchor_y, tp_txt)
 
+    # 5. Live 2-3 Word Synced Captions (Bottom Safe Zone y=1615)
+    cap_sprites = beat.get("_caption_sprites") or []
+    if cap_sprites:
+        # Spread words across actual VO duration (slight 0.08s lead-in)
+        cap_p = max(0.0, min(0.999, (t_local - 0.06) / max(0.25, duration - 0.16)))
+        sp_idx = int(cap_p * len(cap_sprites))
+        cap_img = cap_sprites[sp_idx]
+        cx = (W - cap_img.width) // 2
+        cy = 1615 - cap_img.height // 2
+        img.paste(cap_img, (cx, cy), cap_img)
+
     return img.convert("RGB")
+
+
+def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, whoosh_path=None, whoosh_vol=0.28, pop_path=None, pop_delay_ms=560):
+    """Unified H.264 Main L4.0 + AAC 44.1kHz stereo segment encoder."""
+    cmd = [
+        "ffmpeg", "-y",
+        "-f", "rawvideo", "-vcodec", "rawvideo",
+        "-s", f"{W}x{H}", "-pix_fmt", "rgb24", "-r", str(FPS),
+        "-i", "-",
+    ]
+    in_idx = 1
+    filter_parts = []
+    mix_labels = []
+
+    if audio_path and os.path.exists(audio_path):
+        cmd += ["-i", audio_path]
+        filter_parts.append(f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,apad[vo]")
+        mix_labels.append("[vo]")
+        in_idx += 1
+    else:
+        cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
+        filter_parts.append(f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo[vo]")
+        mix_labels.append("[vo]")
+        in_idx += 1
+
+    if whoosh_path and os.path.exists(whoosh_path):
+        cmd += ["-i", whoosh_path]
+        filter_parts.append(
+            f"[{in_idx}:a]atrim=0:0.55,afade=t=out:st=0.28:d=0.27,volume={whoosh_vol:.2f},"
+            f"aresample=44100,aformat=channel_layouts=stereo[whoosh]"
+        )
+        mix_labels.append("[whoosh]")
+        in_idx += 1
+
+    if pop_path and os.path.exists(pop_path):
+        cmd += ["-i", pop_path]
+        filter_parts.append(
+            f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,"
+            f"volume=0.35,adelay={int(pop_delay_ms)}|{int(pop_delay_ms)}[pop]"
+        )
+        mix_labels.append("[pop]")
+        in_idx += 1
+
+    if len(mix_labels) > 1:
+        filter_parts.append(
+            f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
+        )
+        cmd += ["-filter_complex", ";".join(filter_parts), "-map", "0:v", "-map", "[aout]"]
+    else:
+        cmd += ["-filter_complex", filter_parts[0], "-map", "0:v", "-map", "[vo]"]
+
+    cmd += [
+        "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest",
+        "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
+        "-pix_fmt", "yuv420p", "-preset", "veryfast", seg_mp4,
+    ]
+
+    proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
+    try:
+        for frame in frames_iter:
+            proc.stdin.write(frame.tobytes())
+    except BrokenPipeError:
+        pass
+    try:
+        proc.stdin.close()
+    except Exception:
+        pass
+    err_bytes = proc.stderr.read()
+    proc.wait()
+    if proc.returncode != 0:
+        raise RuntimeError(f"ffmpeg failed on {os.path.basename(seg_mp4)}: {err_bytes.decode(errors='ignore')[-400:]}")
 
 
 def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
@@ -908,7 +1288,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         data = json.load(f)
 
     side_labels = _parse_side_labels(data)
-    print(f"[Versus Studio] Building razor-sharp 2-layer map rig for {side_labels[0]} vs {side_labels[1]}...")
+    print(f"[Versus Studio v6] Building razor-sharp map rig for {side_labels[0]} vs {side_labels[1]}...")
 
     rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H)
     bg_cache = {}
@@ -926,13 +1306,46 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
 
     has_whoosh = os.path.exists(WHOOSH_SFX) and os.path.getsize(WHOOSH_SFX) > 1000
     pop_sfx = _ensure_pop_sfx()
-    bgm_wav = _ensure_bgm_loop()
+    bgm_path, is_custom_bgm = _ensure_bgm_loop()
+
+    flags = rig.get("flags") or {}
+    left_badge = _make_flag_badge(flags.get("left"), side_labels[0], side="left")
+    right_badge = _make_flag_badge(flags.get("right"), side_labels[1], side="right")
+    vs_emblem = _build_vs_emblem()
 
     temp_dir = tempfile.mkdtemp(prefix="versus_")
     segment_files = []
-    prev_side = None
 
-    print(f"[Versus Studio] Rendering {len(beats)} beats (sharp map + locked fast TTS + BGM + SFX + cutouts)...")
+    # --- 1. VIRAL 1.5s INTRO HOOK ---
+    intro_dur = 1.55
+    intro_assets = {
+        "left_badge": left_badge,
+        "right_badge": right_badge,
+        "vs_emblem": vs_emblem,
+        "title_ov": _build_outlined_text_overlay(f"{side_labels[0]} vs {side_labels[1]}", start_size=68, max_width=920),
+        "sub_ov": _build_torn_brush_overlay("KAUN JEETEGA?", seed=7, start_size=50, max_width=760)[0],
+    }
+    intro_mp4 = os.path.join(temp_dir, "seg_intro.mp4")
+    intro_frames = max(1, int(intro_dur * FPS))
+    _encode_segment(
+        (_render_intro_frame(rig, bg_cache, intro_assets, i / FPS, intro_dur) for i in range(intro_frames)),
+        intro_frames,
+        intro_mp4,
+        audio_path=None,
+        whoosh_path=WHOOSH_SFX if has_whoosh else None,
+        whoosh_vol=0.45,
+        pop_path=pop_sfx,
+        pop_delay_ms=180,
+    )
+    segment_files.append(intro_mp4)
+    print(f"  - Intro Hook: '{side_labels[0]} vs {side_labels[1]}' ({intro_dur:.1f}s)")
+
+    # --- 2. PING-PONG COMPARISON BEATS ---
+    prev_side = None
+    total_beats = len(beats)
+    bgm_label = "CUSTOM-BGM" if is_custom_bgm else "BUILT-IN-BGM"
+    print(f"[Versus Studio v6] Rendering {total_beats} beats (HUD + Live Captions + {bgm_label})...")
+
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
         place_label = side_labels[0] if side == "left" else side_labels[1]
@@ -941,7 +1354,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         img_path = b.get("image")
         query = b.get("image_query") or f"{title} {place_label}".strip()
         if not img_path or not os.path.exists(img_path):
-            auto_img = os.path.join(WORK_DIR, f"elem5_{abs(hash(query)) % 999999}.png")
+            auto_img = os.path.join(WORK_DIR, f"elem6_{abs(hash(query)) % 999999}.png")
             img_path = auto_fetch_image(query, auto_img, fallback_query=title, strip_places=side_labels)
         asset_img, is_cutout = load_premium_element(img_path, side=side, query=query)
         b["_asset"] = asset_img
@@ -955,84 +1368,51 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         seg_mp4 = os.path.join(temp_dir, f"seg_{idx}.mp4")
         use_whoosh = has_whoosh and (idx == 0 or side != prev_side)
         use_pop = bool(b["_asset"] is not None and pop_sfx and os.path.exists(pop_sfx))
-
-        cmd = [
-            "ffmpeg", "-y",
-            "-f", "rawvideo", "-vcodec", "rawvideo",
-            "-s", f"{W}x{H}", "-pix_fmt", "rgb24", "-r", str(FPS),
-            "-i", "-",
-        ]
-
-        in_idx = 1
-        filter_parts = []
-        mix_labels = []
-
-        if audio_path and os.path.exists(audio_path):
-            cmd += ["-i", audio_path]
-            filter_parts.append(f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,apad[vo]")
-            mix_labels.append("[vo]")
-            in_idx += 1
-        else:
-            cmd += ["-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo"]
-            filter_parts.append(f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo[vo]")
-            mix_labels.append("[vo]")
-            in_idx += 1
-
-        if use_whoosh:
-            cmd += ["-i", WHOOSH_SFX]
-            filter_parts.append(
-                f"[{in_idx}:a]atrim=0:0.52,afade=t=out:st=0.26:d=0.26,volume=0.28,"
-                f"aresample=44100,aformat=channel_layouts=stereo[whoosh]"
-            )
-            mix_labels.append("[whoosh]")
-            in_idx += 1
-
-        if use_pop:
-            cmd += ["-i", pop_sfx]
-            filter_parts.append(
-                f"[{in_idx}:a]aresample=44100,aformat=channel_layouts=stereo,"
-                f"volume=0.35,adelay=560|560[pop]"
-            )
-            mix_labels.append("[pop]")
-            in_idx += 1
-
-        if len(mix_labels) > 1:
-            filter_parts.append(
-                f"{''.join(mix_labels)}amix=inputs={len(mix_labels)}:duration=first:dropout_transition=0:normalize=0[aout]"
-            )
-            cmd += ["-filter_complex", ";".join(filter_parts), "-map", "0:v", "-map", "[aout]"]
-        else:
-            cmd += ["-filter_complex", filter_parts[0], "-map", "0:v", "-map", "[vo]"]
-
-        cmd += [
-            "-c:a", "aac", "-ar", "44100", "-ac", "2", "-shortest",
-            "-c:v", "libx264", "-profile:v", "main", "-level", "4.0",
-            "-pix_fmt", "yuv420p", "-preset", "veryfast", seg_mp4,
-        ]
-
-        proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)
         frames = max(1, int(dur * FPS))
-        try:
-            for i in range(frames):
-                frame = render_beat_frame(b, rig, bg_cache, i / FPS, dur, prev_side=prev_side)
-                proc.stdin.write(frame.tobytes())
-        except BrokenPipeError:
-            pass
-        try:
-            proc.stdin.close()
-        except Exception:
-            pass
-        err_bytes = proc.stderr.read()
-        proc.wait()
-        if proc.returncode != 0:
-            raise RuntimeError(f"ffmpeg failed on beat {idx + 1}: {err_bytes.decode(errors='ignore')[-400:]}")
+
+        _encode_segment(
+            (render_beat_frame(b, rig, bg_cache, i / FPS, dur, idx, total_beats, prev_side=prev_side) for i in range(frames)),
+            frames,
+            seg_mp4,
+            audio_path=audio_path,
+            whoosh_path=WHOOSH_SFX if use_whoosh else None,
+            whoosh_vol=0.28,
+            pop_path=pop_sfx if use_pop else None,
+            pop_delay_ms=560,
+        )
 
         prev_side = side
         segment_files.append(seg_mp4)
         vis_tag = "CUTOUT" if (b["_asset"] is not None and is_cutout) else ("CARD" if b["_asset"] is not None else "NO-IMG")
         sfx_tag = "+SFX" if (use_whoosh or use_pop) else ""
         has_aud = ("VO" + sfx_tag) if (audio_path and os.path.exists(audio_path)) else "MUTE"
-        print(f"  - Beat {idx + 1}/{len(beats)} [{side}] '{title}' ({vis_tag}, {has_aud}, {dur:.1f}s)")
+        print(f"  - Beat {idx + 1}/{total_beats} [{side}] '{title}' ({vis_tag}, {has_aud}, {dur:.1f}s)")
+
+    # --- 3. CRISP 2.2s OUTRO CTA ---
+    outro_vo_path = os.path.join(temp_dir, "vo_outro.mp3")
+    outro_audio = auto_generate_tts("आप किसको चुनेंगे? कमेंट में ज़रूर बताना!", outro_vo_path)
+    outro_dur = max(2.2, get_audio_duration(outro_audio, 2.3))
+    outro_assets = {
+        "left_badge": left_badge,
+        "right_badge": right_badge,
+        "vs_emblem": vs_emblem,
+        "cta_top": _build_outlined_text_overlay("WHO WINS?", start_size=76, max_width=860, fill_rgb=(250, 204, 21)),
+        "cta_pill": _build_torn_brush_overlay("COMMENT YOUR PICK!", seed=19, start_size=50, max_width=820)[0],
+    }
+    outro_mp4 = os.path.join(temp_dir, "seg_outro.mp4")
+    outro_frames = max(1, int(outro_dur * FPS))
+    _encode_segment(
+        (_render_outro_frame(rig, bg_cache, outro_assets, i / FPS, outro_dur) for i in range(outro_frames)),
+        outro_frames,
+        outro_mp4,
+        audio_path=outro_audio,
+        whoosh_path=WHOOSH_SFX if has_whoosh else None,
+        whoosh_vol=0.32,
+        pop_path=pop_sfx,
+        pop_delay_ms=260,
+    )
+    segment_files.append(outro_mp4)
+    print(f"  - Outro CTA: 'WHO WINS? COMMENT YOUR PICK!' ({outro_dur:.1f}s)")
 
     out_dir = os.path.dirname(os.path.abspath(output_mp4))
     if out_dir:
@@ -1063,18 +1443,23 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
                 stderr=subprocess.PIPE,
             )
 
-        # Mix subtle rhythmic BGM bed continuously across entire video (stream-copy video = instant!)
+        # Mix BGM (custom or procedural) + smooth 0.8s ending audio fade-out
+        total_dur = get_media_duration(merged_raw, 30.0)
+        fade_st = max(0.2, total_dur - 0.85)
+        bgm_vol = 0.12 if is_custom_bgm else 0.14
         tmp_out = output_mp4 + ".tmp.mp4"
-        if bgm_wav and os.path.exists(bgm_wav):
+
+        if bgm_path and os.path.exists(bgm_path):
             bgm_res = subprocess.run(
                 [
                     "ffmpeg", "-y",
                     "-i", merged_raw,
-                    "-stream_loop", "-1", "-i", bgm_wav,
+                    "-stream_loop", "-1", "-i", bgm_path,
                     "-filter_complex",
-                    "[0:a]aresample=44100,aformat=channel_layouts=stereo[main];"
-                    "[1:a]aresample=44100,aformat=channel_layouts=stereo,volume=0.14[bgm];"
-                    "[main][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]",
+                    f"[0:a]aresample=44100,aformat=channel_layouts=stereo[main];"
+                    f"[1:a]aresample=44100,aformat=channel_layouts=stereo,volume={bgm_vol:.2f}[bgm];"
+                    f"[main][bgm]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+                    f"afade=t=out:st={fade_st:.2f}:d=0.80[aout]",
                     "-map", "0:v", "-map", "[aout]",
                     "-c:v", "copy",
                     "-c:a", "aac", "-b:a", "160k", "-ar", "44100", "-ac", "2",
@@ -1092,7 +1477,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         os.replace(tmp_out, output_mp4)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
-    print(f"Rendered Versus Studio map video: {output_mp4}")
+    print(f"Rendered Versus Studio v6 video: {output_mp4}")
 
 
 if __name__ == "__main__":

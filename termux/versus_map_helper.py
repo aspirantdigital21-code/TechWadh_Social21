@@ -12,7 +12,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAP_CACHE_DIR = os.path.join(BASE_DIR, "_versus_cache", "maps")
 os.makedirs(MAP_CACHE_DIR, exist_ok=True)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/5.0 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/6.0 (contact: local-render)"}
 TILE_SZ = 512
 RIG_VERSION = "v5_sharp"
 
@@ -199,11 +199,36 @@ def _fetch_satellite_canvas(cx, cy, zoom, width, height, include_borders=True):
 def _fetch_flag(country_code):
     if not country_code:
         return None
+    cc = str(country_code).strip().lower()
+    cache_path = os.path.join(MAP_CACHE_DIR, f"flag_{cc}.png")
+    if os.path.exists(cache_path) and os.path.getsize(cache_path) > 500:
+        try:
+            return Image.open(cache_path).convert("RGBA")
+        except Exception:
+            pass
     try:
-        url = f"https://flagcdn.com/w640/{country_code.lower()}.png"
-        return Image.open(io.BytesIO(_fetch_bytes(url, timeout=8))).convert("RGBA")
+        url = f"https://flagcdn.com/w640/{cc}.png"
+        img = Image.open(io.BytesIO(_fetch_bytes(url, timeout=8))).convert("RGBA")
+        try:
+            img.save(cache_path, "PNG")
+        except Exception:
+            pass
+        return img
     except Exception:
         return None
+
+
+def _is_country_info(info):
+    if not info:
+        return False, ""
+    addr = info.get("address") or {}
+    cc = str(addr.get("country_code") or "").strip().lower()
+    is_c = info.get("addresstype") == "country" or (
+        info.get("class") == "boundary"
+        and str(info.get("type")) == "administrative"
+        and int(info.get("place_rank") or 99) <= 4
+    )
+    return is_c, cc
 
 
 def _make_vibrant_gradient(width, height, side="left"):
@@ -271,13 +296,7 @@ def _paint_territory_on_canvas(
         return None
 
     polys = _filter_main_cluster(_extract_polygons(info.get("geojson")))
-    addr = info.get("address") or {}
-    cc = addr.get("country_code", "")
-    is_country = info.get("addresstype") == "country" or (
-        info.get("class") == "boundary"
-        and str(info.get("type")) == "administrative"
-        and int(info.get("place_rank") or 99) <= 4
-    )
+    is_country, cc = _is_country_info(info)
     accent = (14, 165, 233) if side == "right" else (250, 204, 21)
 
     if not polys:
@@ -397,11 +416,9 @@ def build_flag_map_canvas(place_name, width=1240, height=2204, side="left", info
         cx, cy = (min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0
         span_x = max(1e-6, max(xs) - min(xs))
         span_y = max(1e-6, max(ys) - min(ys))
-        # Fit polygon into ~58% width & ~34% height so it sits cleanly in lower-center below hero visual
         zx = math.log2((width * 0.58) / (span_x * TILE_SZ))
         zy = math.log2((height * 0.34) / (span_y * TILE_SZ))
         zoom = max(3, min(12, int(math.floor(min(zx, zy)))))
-        # Shift map center slightly UP in mercator so the territory renders slightly lower (clear of top sticker)
         n = 2 ** zoom
         cy = cy - (height * 0.055) / float(n * TILE_SZ)
     else:
@@ -443,17 +460,14 @@ def _make_cam_box(bbox, canvas_w, canvas_h, target_w=1080, target_h=1920, fill_r
 
 def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920):
     """
-    Hybrid 2-Layer Razor-Sharp Map Rig:
-      - master: shared wide regional/world canvas used ONLY during the fast 0.55s fly-over arc
+    Hybrid 2-Layer Razor-Sharp Map Rig + Cached Country Flags for VS Intro/Outro:
+      - master: shared wide regional/world canvas used for Intro, Outro & 0.58s fly-over
       - hi_res['left'] & hi_res['right']: dedicated supersampled 1240x2204 sharp canvases
-        that the camera smoothly crossfades into as it lands (100% eliminates upscale blur!).
+      - flags['left'] & flags['right']: RGBA flag images (None for non-countries)
     """
     slug = f"rig_{_slug(left_name)}_vs_{_slug(right_name)}_{RIG_VERSION}"
     img_cache = os.path.join(MAP_CACHE_DIR, f"{slug}.png")
     meta_cache = os.path.join(MAP_CACHE_DIR, f"{slug}.json")
-
-    left_info = None
-    right_info = None
 
     if os.path.exists(img_cache) and os.path.exists(meta_cache):
         try:
@@ -462,10 +476,16 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920):
                 meta = json.load(f)
             hi_left = build_flag_map_canvas(left_name, 1240, 2204, side="left")
             hi_right = build_flag_map_canvas(right_name, 1240, 2204, side="right")
+            flag_codes = meta.get("flag_codes") or {}
+            flags = {
+                "left": _fetch_flag(flag_codes.get("left")) if flag_codes.get("left") else None,
+                "right": _fetch_flag(flag_codes.get("right")) if flag_codes.get("right") else None,
+            }
             return {
                 "master": master,
                 "cams": meta["cams"],
                 "hi_res": {"left": hi_left, "right": hi_right},
+                "flags": flags,
                 "ok": True,
             }
         except Exception:
@@ -481,7 +501,7 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920):
         right_info = None
 
     if not left_info or not right_info:
-        return {"master": None, "cams": None, "hi_res": {}, "ok": False}
+        return {"master": None, "cams": None, "hi_res": {}, "flags": {}, "ok": False}
 
     def _merc_bounds(info):
         polys = _filter_main_cluster(_extract_polygons(info.get("geojson")))
@@ -514,7 +534,7 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920):
     r_bbox = _paint_territory_on_canvas(base_rgba, base, right_info, right_name, "right", center_px, center_py, n, mw, mh, label_size=34)
 
     if not l_bbox or not r_bbox:
-        return {"master": None, "cams": None, "hi_res": {}, "ok": False}
+        return {"master": None, "cams": None, "hi_res": {}, "flags": {}, "ok": False}
 
     base_rgba = _apply_cinematic_vignette(base_rgba, strength=95)
     master_rgb = base_rgba.convert("RGB")
@@ -532,14 +552,24 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920):
         "wide": _make_cam_box(both_bbox, mw, mh, target_w, target_h, fill_ratio=0.80),
     }
 
+    l_is_c, l_cc = _is_country_info(left_info)
+    r_is_c, r_cc = _is_country_info(right_info)
+    flag_codes = {
+        "left": l_cc if l_is_c else "",
+        "right": r_cc if r_is_c else "",
+    }
+    flags = {
+        "left": _fetch_flag(flag_codes["left"]) if flag_codes["left"] else None,
+        "right": _fetch_flag(flag_codes["right"]) if flag_codes["right"] else None,
+    }
+
     try:
         master_rgb.save(img_cache, "PNG")
         with open(meta_cache, "w", encoding="utf-8") as f:
-            json.dump({"cams": cams}, f)
+            json.dump({"cams": cams, "flag_codes": flag_codes}, f)
     except Exception:
         pass
 
-    # Build dedicated razor-sharp 1240x2204 canvases reusing Nominatim info (zero extra API wait)
     hi_left = build_flag_map_canvas(left_name, 1240, 2204, side="left", info=left_info)
     hi_right = build_flag_map_canvas(right_name, 1240, 2204, side="right", info=right_info)
 
@@ -547,5 +577,6 @@ def build_versus_map_rig(left_name, right_name, target_w=1080, target_h=1920):
         "master": master_rgb,
         "cams": cams,
         "hi_res": {"left": hi_left, "right": hi_right},
+        "flags": flags,
         "ok": True,
     }
