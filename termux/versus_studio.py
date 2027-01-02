@@ -24,7 +24,11 @@ try:
 except Exception:
     VERSUS_THEMES = {"geo_map": {"accent": (250, 204, 21)}}
 
-from versus_map_helper import build_flag_map_canvas, build_versus_map_rig
+from versus_map_helper import (
+    build_flag_map_canvas,
+    build_versus_map_rig,
+    normalize_map_style,
+)
 
 try:
     from versus_cutout import (
@@ -62,11 +66,59 @@ FPS = 24
 WORK_DIR = os.path.join(BASE_DIR, "_versus_cache")
 os.makedirs(WORK_DIR, exist_ok=True)
 WHOOSH_SFX = os.path.join(BASE_DIR, "intro_whoosh.wav")
+STYLE_CFG_PATHS = (
+    "/sdcard/Movies/NewsReel/assets/versus_map_style.json",
+    os.path.join(BASE_DIR, "versus_map_style.json"),
+)
 
-HEADERS = {"User-Agent": "TechWadhVersusStudio/6.1 (contact: local-render)"}
+HEADERS = {"User-Agent": "TechWadhVersusStudio/7.0 (contact: local-render)"}
 _FONT_CACHE = {}
-_DIM_LAYER = Image.new("RGBA", (W, H), (4, 8, 18, 24))
-_HEAVY_DIM = Image.new("RGBA", (W, H), (5, 10, 22, 128))
+_DIM_LAYER_DARK = Image.new("RGBA", (W, H), (4, 8, 18, 22))
+_DIM_LAYER_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 12))
+_HEAVY_DIM_DARK = Image.new("RGBA", (W, H), (5, 10, 22, 128))
+_HEAVY_DIM_LIGHT = Image.new("RGBA", (W, H), (15, 23, 42, 118))
+
+
+def resolve_map_style(script_json_path, data, cli_style=None):
+    """
+    Resolve active map style in priority order:
+      1. CLI --map-style flag
+      2. VERSUS_MAP_STYLE env var
+      3. plan.json 'map_style'
+      4. sibling input.json 'map_style' (set by AutoJs6 Versus Studio menu)
+      5. saved /sdcard/Movies/NewsReel/assets/versus_map_style.json
+      6. default 'dark_vector'
+    """
+    if cli_style:
+        return normalize_map_style(cli_style)
+    env_style = os.environ.get("VERSUS_MAP_STYLE", "").strip()
+    if env_style:
+        return normalize_map_style(env_style)
+    if data.get("map_style"):
+        return normalize_map_style(data.get("map_style"))
+
+    try:
+        job_dir = os.path.dirname(os.path.abspath(script_json_path))
+        input_json = os.path.join(job_dir, "input.json")
+        if os.path.exists(input_json):
+            with open(input_json, "r", encoding="utf-8") as f:
+                inp = json.load(f)
+            if inp.get("map_style"):
+                return normalize_map_style(inp.get("map_style"))
+    except Exception:
+        pass
+
+    for cfg_path in STYLE_CFG_PATHS:
+        try:
+            if os.path.exists(cfg_path):
+                with open(cfg_path, "r", encoding="utf-8") as f:
+                    cfg = json.load(f)
+                if cfg.get("map_style"):
+                    return normalize_map_style(cfg.get("map_style"))
+        except Exception:
+            continue
+
+    return "dark_vector"
 
 
 def get_font(size):
@@ -827,10 +879,6 @@ def _build_outlined_text_overlay(text, start_size=66, max_width=880, fill_rgb=(2
 
 
 def _build_synced_caption_frames(caption_text, chunk_size=3):
-    """
-    Pre-render live 2-3 word caption sprites with active-word yellow highlight.
-    Balances chunks so a lone orphan word (like single 'HAI') NEVER appears at the end!
-    """
     clean = re.sub(r"\s+", " ", str(caption_text or "").strip())
     if not clean:
         return []
@@ -843,7 +891,6 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
     gap = 16
     tmp = ImageDraw.Draw(Image.new("RGBA", (10, 10)))
 
-    # Avoid 3+1 orphan endings (e.g. 7 or 10 words -> split last 4 as 2+2)
     if chunk_size == 3 and len(words) >= 4 and len(words) % 3 == 1:
         head = words[:-4]
         chunks = [head[i:i + 3] for i in range(0, len(head), 3)]
@@ -871,7 +918,7 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
         for active_i in range(len(ch_words)):
             canvas = Image.new("RGBA", (cw + 8, ch_h + 10), (0, 0, 0, 0))
             d = ImageDraw.Draw(canvas)
-            d.rounded_rectangle([4, 4, 4 + cw, 4 + ch_h], radius=18, fill=(8, 12, 22, 185))
+            d.rounded_rectangle([4, 4, 4 + cw, 4 + ch_h], radius=18, fill=(8, 12, 22, 195))
             cur_x = 4 + pad_x
             for j, (w, ww, wh, ox, oy) in enumerate(w_info):
                 tx = cur_x - ox
@@ -884,13 +931,14 @@ def _build_synced_caption_frames(caption_text, chunk_size=3):
     return sprites
 
 
-def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left"):
+def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left", map_style="dark_vector"):
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     d = ImageDraw.Draw(img)
 
     bar_x0, bar_x1, bar_y = 90, W - 90, 118
     bar_h = 8
-    d.rounded_rectangle([bar_x0, bar_y, bar_x1, bar_y + bar_h], radius=4, fill=(255, 255, 255, 55))
+    track_col = (15, 23, 42, 75) if map_style == "clean_editorial" else (255, 255, 255, 55)
+    d.rounded_rectangle([bar_x0, bar_y, bar_x1, bar_y + bar_h], radius=4, fill=track_col)
     fill_w = int((bar_x1 - bar_x0) * max(0.02, min(1.0, overall_progress)))
     if fill_w > 4:
         d.rounded_rectangle([bar_x0, bar_y, bar_x0 + fill_w, bar_y + bar_h], radius=4, fill=(*accent, 245))
@@ -903,12 +951,11 @@ def _draw_round_hud(img, round_idx, total_rounds, overall_progress, side="left")
     pw, ph = tw + px * 2, th + py * 2
     x0 = (W - pw) // 2
     y0 = 140
-    d.rounded_rectangle([x0, y0, x0 + pw, y0 + ph], radius=ph // 2, fill=(10, 16, 30, 215), outline=(*accent, 220), width=2)
+    d.rounded_rectangle([x0, y0, x0 + pw, y0 + ph], radius=ph // 2, fill=(10, 16, 30, 225), outline=(*accent, 225), width=2)
     d.text((x0 + px - bb[0], y0 + py - bb[1]), txt, font=font, fill=(255, 255, 255, 255))
 
 
 def _place_short_code(label):
-    """Smart 2-3 letter badge code (e.g. Amritsar -> AMR, Ahmedabad -> AHM, Uttar Pradesh -> UP)."""
     words = [re.sub(r"[^A-Za-z0-9]", "", w) for w in str(label or "").split()]
     words = [w for w in words if w]
     if not words:
@@ -919,7 +966,6 @@ def _place_short_code(label):
 
 
 def _make_flag_badge(flag_img, label, side="left", size=(330, 220)):
-    """Build a crisp rounded flag card (or smart 3-letter gradient badge for cities/states)."""
     accent = (56, 189, 248) if side == "right" else (250, 204, 21)
     bw, bh = size
     pad = 24
@@ -940,7 +986,6 @@ def _make_flag_badge(flag_img, label, side="left", size=(330, 220)):
         c2 = (234, 88, 12) if side == "left" else (37, 99, 235)
         card = Image.new("RGBA", (bw, bh), (*c1, 255))
         cd = ImageDraw.Draw(card)
-        # Subtle two-tone bottom sheen
         cd.rectangle([0, bh // 2, bw, bh], fill=(*c2, 255))
         code = _place_short_code(label)
         f_big = get_font(74 if len(code) >= 3 else 88)
@@ -1106,9 +1151,9 @@ def _paste_pop_scale(dst, overlay, cx, cy, progress):
     dst.paste(scaled, (cx - nw // 2, cy - nh // 2 + y_slide), scaled)
 
 
-def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration):
+def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration, map_style="dark_vector"):
     bg = _render_wide_bg(rig, bg_cache, t_local / max(0.1, duration)).convert("RGBA")
-    bg.alpha_composite(_HEAVY_DIM)
+    bg.alpha_composite(_HEAVY_DIM_LIGHT if map_style == "clean_editorial" else _HEAVY_DIM_DARK)
 
     left_badge = intro_assets["left_badge"]
     right_badge = intro_assets["right_badge"]
@@ -1132,9 +1177,9 @@ def _render_intro_frame(rig, bg_cache, intro_assets, t_local, duration):
     return bg.convert("RGB")
 
 
-def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration):
+def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration, map_style="dark_vector"):
     bg = _render_wide_bg(rig, bg_cache, 1.0 - t_local / max(0.1, duration)).convert("RGBA")
-    bg.alpha_composite(_HEAVY_DIM)
+    bg.alpha_composite(_HEAVY_DIM_LIGHT if map_style == "clean_editorial" else _HEAVY_DIM_DARK)
 
     left_badge = outro_assets["left_badge"]
     right_badge = outro_assets["right_badge"]
@@ -1155,19 +1200,19 @@ def _render_outro_frame(rig, bg_cache, outro_assets, t_local, duration):
     return bg.convert("RGB")
 
 
-def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_beats, prev_side=None):
+def render_beat_frame(beat, rig, bg_cache, t_local, duration, beat_idx, total_beats, prev_side=None, map_style="dark_vector"):
     side = beat.get("side", "left")
 
     cam_frame = _render_flyover_background(rig, bg_cache, side, prev_side, t_local, duration)
     img = cam_frame.convert("RGBA")
 
     if t_local >= 0.56:
-        img.alpha_composite(_DIM_LAYER)
+        img.alpha_composite(_DIM_LAYER_LIGHT if map_style == "clean_editorial" else _DIM_LAYER_DARK)
 
     total_rounds = max(1, (total_beats + 1) // 2)
     cur_round = min(total_rounds, (beat_idx // 2) + 1)
     overall_p = (beat_idx + (t_local / max(0.1, duration))) / float(max(1, total_beats))
-    _draw_round_hud(img, cur_round, total_rounds, overall_p, side=side)
+    _draw_round_hud(img, cur_round, total_rounds, overall_p, side=side, map_style=map_style)
 
     asset = beat.get("_asset")
     if asset is not None and t_local >= 0.56:
@@ -1278,14 +1323,15 @@ def _encode_segment(frames_iter, total_frames, seg_mp4, audio_path=None, whoosh_
         raise RuntimeError(f"ffmpeg failed on {os.path.basename(seg_mp4)}: {err_bytes.decode(errors='ignore')[-400:]}")
 
 
-def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
+def render_versus_video(script_json_path, output_mp4="versus_output.mp4", cli_style=None):
     with open(script_json_path, "r", encoding="utf-8") as f:
         data = json.load(f)
 
     side_labels = _parse_side_labels(data)
-    print(f"[Versus Studio v6.1] Building rich razor-sharp map rig for {side_labels[0]} vs {side_labels[1]}...")
+    map_style = resolve_map_style(script_json_path, data, cli_style=cli_style)
+    print(f"[Versus Studio v7] Style='{map_style}' · Building map rig for {side_labels[0]} vs {side_labels[1]}...")
 
-    rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H)
+    rig = build_versus_map_rig(side_labels[0], side_labels[1], W, H, map_style=map_style)
     bg_cache = {}
     if not rig.get("ok"):
         for side, label, key in [("left", side_labels[0], "left_bg"), ("right", side_labels[1], "right_bg")]:
@@ -1293,7 +1339,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
             if manual_bg and os.path.exists(manual_bg):
                 bg_cache[side] = Image.open(manual_bg).convert("RGB").resize((1240, 2204))
             else:
-                bg_cache[side] = build_flag_map_canvas(label, 1240, 2204, side=side)
+                bg_cache[side] = build_flag_map_canvas(label, 1240, 2204, side=side, map_style=map_style)
 
     beats = data.get("beats", [])
     if not beats and data.get("scenes"):
@@ -1323,7 +1369,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     intro_mp4 = os.path.join(temp_dir, "seg_intro.mp4")
     intro_frames = max(1, int(intro_dur * FPS))
     _encode_segment(
-        (_render_intro_frame(rig, bg_cache, intro_assets, i / FPS, intro_dur) for i in range(intro_frames)),
+        (_render_intro_frame(rig, bg_cache, intro_assets, i / FPS, intro_dur, map_style=map_style) for i in range(intro_frames)),
         intro_frames,
         intro_mp4,
         audio_path=None,
@@ -1339,7 +1385,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     prev_side = None
     total_beats = len(beats)
     bgm_label = "CUSTOM-BGM" if is_custom_bgm else "BUILT-IN-BGM"
-    print(f"[Versus Studio v6.1] Rendering {total_beats} beats (HUD + Balanced Captions + {bgm_label})...")
+    print(f"[Versus Studio v7] Rendering {total_beats} beats ({map_style} + HUD + Captions + {bgm_label})...")
 
     for idx, b in enumerate(beats):
         side = b.get("side", "left")
@@ -1366,7 +1412,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         frames = max(1, int(dur * FPS))
 
         _encode_segment(
-            (render_beat_frame(b, rig, bg_cache, i / FPS, dur, idx, total_beats, prev_side=prev_side) for i in range(frames)),
+            (render_beat_frame(b, rig, bg_cache, i / FPS, dur, idx, total_beats, prev_side=prev_side, map_style=map_style) for i in range(frames)),
             frames,
             seg_mp4,
             audio_path=audio_path,
@@ -1397,7 +1443,7 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
     outro_mp4 = os.path.join(temp_dir, "seg_outro.mp4")
     outro_frames = max(1, int(outro_dur * FPS))
     _encode_segment(
-        (_render_outro_frame(rig, bg_cache, outro_assets, i / FPS, outro_dur) for i in range(outro_frames)),
+        (_render_outro_frame(rig, bg_cache, outro_assets, i / FPS, outro_dur, map_style=map_style) for i in range(outro_frames)),
         outro_frames,
         outro_mp4,
         audio_path=outro_audio,
@@ -1471,12 +1517,23 @@ def render_versus_video(script_json_path, output_mp4="versus_output.mp4"):
         os.replace(tmp_out, output_mp4)
 
     shutil.rmtree(temp_dir, ignore_errors=True)
-    print(f"Rendered Versus Studio v6.1 video: {output_mp4}")
+    print(f"Rendered Versus Studio v7 ({map_style}) video: {output_mp4}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python versus_studio.py <plan.json> [output.mp4]")
+    args = sys.argv[1:]
+    cli_style = None
+    pos = []
+    i = 0
+    while i < len(args):
+        if args[i] in ("--map-style", "--style") and i + 1 < len(args):
+            cli_style = args[i + 1]
+            i += 2
+        else:
+            pos.append(args[i])
+            i += 1
+    if not pos:
+        print("Usage: python versus_studio.py <plan.json> [output.mp4] [--map-style dark_vector|clean_editorial|dof_satellite]")
         sys.exit(1)
-    out = sys.argv[2] if len(sys.argv) >= 3 else "versus_output.mp4"
-    render_versus_video(sys.argv[1], out)
+    out = pos[1] if len(pos) >= 2 else "versus_output.mp4"
+    render_versus_video(pos[0], out, cli_style=cli_style)

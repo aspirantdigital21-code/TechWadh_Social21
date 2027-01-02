@@ -1,12 +1,18 @@
 // Versus Studio UI / Config Module for TechWadh_Social21
-// Generic side-by-side comparison mode supporting any script (geo_map, tech_grid, era_split, finance_dark)
+// Generic side-by-side comparison mode supporting any script + 3 modern map styles
 
 const VersusStudio = {
   id: "versus_studio",
   name: "Versus Studio",
   themes: ["geo_map", "tech_grid", "era_split", "finance_dark"],
+  mapStyles: [
+    { id: "dark_vector", label: "Dark Matte Vector (Vox / Reels Modern)" },
+    { id: "clean_editorial", label: "Clean Minimal Editorial (Paper Light)" },
+    { id: "dof_satellite", label: "Depth-of-Field 3D Satellite (Blurred BG)" }
+  ],
   defaults: {
     theme: "geo_map",
+    map_style: "dark_vector",
     left_label: "SIDE A",
     right_label: "SIDE B",
     left_bg: "",
@@ -16,13 +22,58 @@ const VersusStudio = {
   buildConfig: function (options) {
     return Object.assign({}, this.defaults, options || {});
   },
-  getCommand: function (jsonPath, outputPath) {
-    return "python termux/versus_studio.py " + JSON.stringify(jsonPath) + " " + JSON.stringify(outputPath || "versus_output.mp4");
+  getCommand: function (jsonPath, outputPath, mapStyle) {
+    var cmd = "python termux/versus_studio.py " + JSON.stringify(jsonPath) + " " + JSON.stringify(outputPath || "versus_output.mp4");
+    if (mapStyle) cmd += " --map-style " + JSON.stringify(mapStyle);
+    return cmd;
   }
 };
 
 if (typeof module !== "undefined" && module.exports) {
   module.exports = VersusStudio;
+}
+
+var VERSUS_MAP_STYLE_PATH = "/sdcard/Movies/NewsReel/assets/versus_map_style.json";
+
+function getVersusMapStyle(){
+  try{
+    if(typeof readJson === "function"){
+      var cfg = readJson(VERSUS_MAP_STYLE_PATH, {});
+      if(cfg && cfg.map_style) return String(cfg.map_style);
+    }
+  }catch(e){}
+  return "dark_vector";
+}
+
+function getVersusMapStyleLabel(id){
+  var list = VersusStudio.mapStyles;
+  for(var i = 0; i < list.length; i++){
+    if(list[i].id === id) return list[i].label;
+  }
+  return list[0].label;
+}
+
+function setVersusMapStyle(id){
+  try{
+    if(typeof files !== "undefined"){
+      files.ensureDir(VERSUS_MAP_STYLE_PATH);
+      files.write(VERSUS_MAP_STYLE_PATH, JSON.stringify({ map_style: String(id || "dark_vector") }, null, 2));
+    }
+  }catch(e){}
+}
+
+function pickVersusMapStyleDialog(){
+  var cur = getVersusMapStyle();
+  var items = VersusStudio.mapStyles.map(function(st){
+    return (st.id === cur ? "✅  " : "🗺  ") + st.label;
+  });
+  items.push("↩  Back");
+  var idx = sheet("Select Modern Map Style", items);
+  if(idx >= 0 && idx < VersusStudio.mapStyles.length){
+    var chosen = VersusStudio.mapStyles[idx];
+    setVersusMapStyle(chosen.id);
+    if(typeof toast === "function") toast("Map Style: " + chosen.label);
+  }
 }
 
 function isVersusStudioJob(dir){ return !!(dir && readJson(dir+"/input.json",{}).versus_studio); }
@@ -65,14 +116,21 @@ function versusStudioPrompt(body, tag){
 function versusStudioInputMenu(){
   while(true){
     var sum = typeof modeControlsSummary==="function" ? modeControlsSummary("versus_studio") : "Auto (All)";
+    var curStyle = getVersusMapStyle();
+    var styleLbl = getVersusMapStyleLabel(curStyle);
     var c = sheet("Versus Studio (Map & Compare) · " + sum, [
       "⚔️  Topic / comparison likho",
       "🔗  Article / link se banao",
+      "🗺  Map Style: " + styleLbl,
       "🎛  Controls (Theme / Engines / Caption)",
       "↩  Back"
     ]);
-    if(c < 0 || c === 3) return;
+    if(c < 0 || c === 4) return;
     if(c === 2){
+      pickVersusMapStyleDialog();
+      continue;
+    }
+    if(c === 3){
       if(typeof openModeControlsDialog==="function") openModeControlsDialog("versus_studio");
       continue;
     }
@@ -81,6 +139,7 @@ function versusStudioInputMenu(){
     var payload = {
       versus_studio: true,
       motion_graphics: true,
+      map_style: getVersusMapStyle(),
       topic: c === 0 ? String(t).trim() : "",
       url: c === 1 ? String(t).trim() : ""
     };
